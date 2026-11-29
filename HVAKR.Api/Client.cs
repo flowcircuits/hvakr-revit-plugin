@@ -75,7 +75,8 @@ public sealed class Client(HttpClient httpClient, string apiKey)
         if (string.IsNullOrWhiteSpace(projectId))
             throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-        return SendRevitPayloadAsync(new HttpMethod("PATCH"), $"/revit/v0/projects/{projectId}", revitPayloadJson);
+        // Without commit=true the API only previews the sync and writes nothing.
+        return SendRevitPayloadAsync(new HttpMethod("PATCH"), $"/revit/v0/projects/{projectId}?commit=true", revitPayloadJson);
     }
 
     private async Task<string> SendRevitPayloadAsync(HttpMethod method, string path, string payloadJson)

@@ -125,7 +125,7 @@ public class ClientTests
             request =>
             {
                 Assert.Equal(HttpMethod.Patch, request.Method);
-                Assert.Equal("https://api.hvakr.com/revit/v0/projects/project-a", request.RequestUri!.ToString());
+                Assert.Equal("https://api.hvakr.com/revit/v0/projects/project-a?commit=true", request.RequestUri!.ToString());
             });
     }
 
