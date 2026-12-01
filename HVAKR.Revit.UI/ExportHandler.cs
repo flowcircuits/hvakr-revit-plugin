@@ -97,16 +97,17 @@ public class ExportHandler : IExternalEventHandler
 
     private static object ToPayload(Space space)
     {
+        // HVAKR only consumes straight segments. Tessellate keeps a line as its two end points and
+        // splits an arc or spline into chords, so a room bounded by two arcs still exports a polygon.
         var boundaries = space.GetBoundarySegments(new SpatialElementBoundaryOptions())
             ?.Select(segmentList => segmentList
-                .Select(seg =>
+                .SelectMany(seg =>
                 {
-                    var curve = seg.GetCurve();
-                    var p1 = curve.GetEndPoint(0);
-                    var p2 = curve.GetEndPoint(1);
-                    // Arcs are approximated as their chord — HVAKR only consumes straight segments.
-                    return new { x1 = p1.X, y1 = p1.Y, x2 = p2.X, y2 = p2.Y };
+                    var points = seg.GetCurve().Tessellate();
+                    return points.Zip(points.Skip(1));
                 })
+                .Where(pair => !pair.First.IsAlmostEqualTo(pair.Second))
+                .Select(pair => new { x1 = pair.First.X, y1 = pair.First.Y, x2 = pair.Second.X, y2 = pair.Second.Y })
                 .ToList())
             .ToList()
             ?? [];
