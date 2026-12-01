@@ -1,7 +1,9 @@
 <Project>
 
   <PropertyGroup>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <!-- Revit 2025 and 2026 run .NET 8; Revit 2027 runs .NET 10. The projects that reference the Revit API build for both. -->
+    <TargetFrameworks Condition="'$(MSBuildProjectName)' == 'HVAKR.Revit' Or '$(MSBuildProjectName)' == 'HVAKR.Revit.UI'">net8.0-windows;net10.0-windows</TargetFrameworks>
+    <TargetFramework Condition="'$(TargetFrameworks)' == ''">net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>

@@ -2,9 +2,6 @@
 
   <PropertyGroup>
     <UseWPF>true</UseWPF>
-    <!-- Matches HVAKR.Revit: net8.0 for Revit 2025 and 2026, net10.0 for Revit 2027. -->
-    <TargetFramework />
-    <TargetFrameworks>net8.0-windows;net10.0-windows</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>

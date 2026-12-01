@@ -3,9 +3,6 @@
   <PropertyGroup>
     <!-- The .addin manifest points at HVAKR.Revit.dll — keep AssemblyName stable. -->
     <AssemblyName>HVAKR.Revit</AssemblyName>
-    <!-- Revit 2025 and 2026 run .NET 8; Revit 2027 runs .NET 10. Clear the shared single target so both build. -->
-    <TargetFramework />
-    <TargetFrameworks>net8.0-windows;net10.0-windows</TargetFrameworks>
     <UseWPF>true</UseWPF>
     <!-- Deploy\Bundle holds only HVAKR.bundle, so the zip has HVAKR.bundle at its root. -->
     <BundleStageDir>$(MSBuildProjectDirectory)\Deploy\Bundle</BundleStageDir>
@@ -39,9 +36,15 @@
       <!-- Autodesk wants a new ProductCode per AppVersion. Derive it from the version so rebuilds agree. -->
       <BundleProductCode>{EEAD87A6-6EC3-4B86-88B6-$([System.Version]::Parse('$(VersionPrefix)').Major.ToString().PadLeft(4, '0'))$([System.Version]::Parse('$(VersionPrefix)').Minor.ToString().PadLeft(4, '0'))$([System.Version]::Parse('$(VersionPrefix)').Build.ToString().PadLeft(4, '0'))}</BundleProductCode>
     </PropertyGroup>
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="GetTargetPath" Properties="TargetFramework=net8.0-windows">
+      <Output TaskParameter="TargetOutputs" ItemName="Net8TargetPath" />
+    </MSBuild>
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="GetTargetPath" Properties="TargetFramework=net10.0-windows">
+      <Output TaskParameter="TargetOutputs" ItemName="Net10TargetPath" />
+    </MSBuild>
     <PropertyGroup>
-      <Net8OutputDir>$(MSBuildProjectDirectory)\$(OutputPath)net8.0-windows\</Net8OutputDir>
-      <Net10OutputDir>$(MSBuildProjectDirectory)\$(OutputPath)net10.0-windows\</Net10OutputDir>
+      <Net8OutputDir>@(Net8TargetPath->'%(RootDir)%(Directory)')</Net8OutputDir>
+      <Net10OutputDir>@(Net10TargetPath->'%(RootDir)%(Directory)')</Net10OutputDir>
     </PropertyGroup>
     <ItemGroup>
       <Net8PluginFiles Include="$(Net8OutputDir)**\*" Exclude="$(Net8OutputDir)RevitAPI.dll;$(Net8OutputDir)RevitAPIUI.dll" />

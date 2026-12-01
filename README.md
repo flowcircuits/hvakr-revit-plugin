@@ -4,7 +4,7 @@ A Revit add-in that round-trips MEP spaces between [Revit](https://www.autodesk.
 
 ## Prerequisites
 
-- Visual Studio 2022 (17.9+) or JetBrains Rider
+- Visual Studio 2026 (18.0+) or a JetBrains Rider release that supports .NET 10. Visual Studio 2022 cannot build the `net10.0-windows` target.
 - [.NET 8 SDK](https://dotnet.microsoft.com/download) and [.NET 10 SDK](https://dotnet.microsoft.com/download). Revit 2025 and 2026 run .NET 8; Revit 2027 runs .NET 10.
 - Autodesk Revit 2025, 2026, or 2027 for runtime testing inside Revit
 

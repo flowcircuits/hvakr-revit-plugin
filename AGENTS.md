@@ -64,7 +64,7 @@ dotnet format HVAKR.Revit.sln                    # run formatter / style analyze
 
 ### Cross-platform caveats
 
-The solution targets `net8.0-windows` everywhere. `HVAKR.Revit` and `HVAKR.Revit.UI` also target `net10.0-windows` for Revit 2027, so a build needs both the .NET 8 and .NET 10 SDKs. The Revit API comes from compile-only NuGet packages (`Nice3point.Revit.Api.*`), so Revit does not need to be installed to compile. Practically:
+The solution targets `net8.0-windows` everywhere. `HVAKR.Revit` and `HVAKR.Revit.UI` also target `net10.0-windows` for Revit 2027 (set in `Directory.Build.props`), so a build needs both the .NET 8 and .NET 10 SDKs. The Revit API comes from compile-only NuGet packages (`Nice3point.Revit.Api.*`), so Revit does not need to be installed to compile. Practically:
 
 - On macOS/Linux, the whole solution compiles with `dotnet build HVAKR.Revit.sln -p:EnableWindowsTargeting=true`. Do this before pushing; CI is not a compiler.
 - `HVAKR.Api.Tests` also runs there with the same flag. The updater tests fail off Windows because `HVAKR.Revit.Updater` is a `win-x64` app; everything else should pass.
