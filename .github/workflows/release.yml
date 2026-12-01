@@ -59,7 +59,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 8.0.x
+          # .NET 8 builds and tests the Revit 2025/2026 targets; .NET 10 builds the Revit 2027 target.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Build, test, and stage bundle
         shell: pwsh

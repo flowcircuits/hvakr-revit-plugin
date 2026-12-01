@@ -3,6 +3,9 @@
   <PropertyGroup>
     <!-- The .addin manifest points at HVAKR.Revit.dll — keep AssemblyName stable. -->
     <AssemblyName>HVAKR.Revit</AssemblyName>
+    <!-- Revit 2025 and 2026 run .NET 8; Revit 2027 runs .NET 10. Clear the shared single target so both build. -->
+    <TargetFramework />
+    <TargetFrameworks>net8.0-windows;net10.0-windows</TargetFrameworks>
     <UseWPF>true</UseWPF>
     <!-- Deploy\Bundle holds only HVAKR.bundle, so the zip has HVAKR.bundle at its root. -->
     <BundleStageDir>$(MSBuildProjectDirectory)\Deploy\Bundle</BundleStageDir>
@@ -19,26 +22,38 @@
     <Resource Include="Resources\*.png" />
   </ItemGroup>
 
-  <!-- Revit 2026 SDK. The UI library targets 2025 on purpose (see AGENTS.md -> version skew). Compile-only; Revit supplies these at runtime. -->
-  <ItemGroup>
+  <!-- net8.0 uses the Revit 2026 SDK; the UI library uses 2025 on purpose (see AGENTS.md -> version skew). net10.0 uses the Revit 2027 SDK. Compile-only; Revit supplies these at runtime. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(Revit2026ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(Revit2026ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 
-  <!-- Stages HVAKR.bundle with one Contents\<year> folder per supported Revit release. Release signs the DLLs here before BuildBundle zips them. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(Revit2027ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(Revit2027ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <!-- Stages HVAKR.bundle with one Contents\<year> folder per supported Revit release: the net8.0 build for 2025 and 2026, the net10.0 build for 2027. Release signs the DLLs here before BuildBundle zips them. -->
   <Target Name="PrepareBundle" DependsOnTargets="Build" Condition="'$(Configuration)' == 'Release' And '$(SkipPrepareBundle)' != 'true'">
     <PropertyGroup>
       <!-- Autodesk wants a new ProductCode per AppVersion. Derive it from the version so rebuilds agree. -->
       <BundleProductCode>{EEAD87A6-6EC3-4B86-88B6-$([System.Version]::Parse('$(VersionPrefix)').Major.ToString().PadLeft(4, '0'))$([System.Version]::Parse('$(VersionPrefix)').Minor.ToString().PadLeft(4, '0'))$([System.Version]::Parse('$(VersionPrefix)').Build.ToString().PadLeft(4, '0'))}</BundleProductCode>
     </PropertyGroup>
+    <PropertyGroup>
+      <Net8OutputDir>$(MSBuildProjectDirectory)\$(OutputPath)net8.0-windows\</Net8OutputDir>
+      <Net10OutputDir>$(MSBuildProjectDirectory)\$(OutputPath)net10.0-windows\</Net10OutputDir>
+    </PropertyGroup>
     <ItemGroup>
-      <PluginFiles Include="$(TargetDir)**\*" Exclude="$(TargetDir)RevitAPI.dll;$(TargetDir)RevitAPIUI.dll" />
+      <Net8PluginFiles Include="$(Net8OutputDir)**\*" Exclude="$(Net8OutputDir)RevitAPI.dll;$(Net8OutputDir)RevitAPIUI.dll" />
+      <Net10PluginFiles Include="$(Net10OutputDir)**\*" Exclude="$(Net10OutputDir)RevitAPI.dll;$(Net10OutputDir)RevitAPIUI.dll" />
     </ItemGroup>
     <RemoveDir Directories="$(BundleStageDir)" />
-    <Copy SourceFiles="@(PluginFiles)" DestinationFiles="@(PluginFiles->'$(BundleDir)\Contents\2025\%(RecursiveDir)%(Filename)%(Extension)')" />
-    <Copy SourceFiles="@(PluginFiles)" DestinationFiles="@(PluginFiles->'$(BundleDir)\Contents\2026\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(Net8PluginFiles)" DestinationFiles="@(Net8PluginFiles->'$(BundleDir)\Contents\2025\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(Net8PluginFiles)" DestinationFiles="@(Net8PluginFiles->'$(BundleDir)\Contents\2026\%(RecursiveDir)%(Filename)%(Extension)')" />
+    <Copy SourceFiles="@(Net10PluginFiles)" DestinationFiles="@(Net10PluginFiles->'$(BundleDir)\Contents\2027\%(RecursiveDir)%(Filename)%(Extension)')" />
     <Copy SourceFiles="Bundle\HVAKR.addin" DestinationFolder="$(BundleDir)\Contents\2025" />
     <Copy SourceFiles="Bundle\HVAKR.addin" DestinationFolder="$(BundleDir)\Contents\2026" />
+    <Copy SourceFiles="Bundle\HVAKR.addin" DestinationFolder="$(BundleDir)\Contents\2027" />
     <Copy SourceFiles="Bundle\hvakr.ico" DestinationFolder="$(BundleDir)\Contents\Resources" />
     <WriteLinesToFile File="$(BundleDir)\PackageContents.xml" Lines="$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\Bundle\PackageContents.xml').Replace('@VERSION@', '$(VersionPrefix)').Replace('@PRODUCT_CODE@', '$(BundleProductCode)'))" Overwrite="true" />
   </Target>

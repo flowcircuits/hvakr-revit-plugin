@@ -2,6 +2,9 @@
 
   <PropertyGroup>
     <UseWPF>true</UseWPF>
+    <!-- Matches HVAKR.Revit: net8.0 for Revit 2025 and 2026, net10.0 for Revit 2027. -->
+    <TargetFramework />
+    <TargetFrameworks>net8.0-windows;net10.0-windows</TargetFrameworks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,10 +15,15 @@
     <Resource Include="Fonts\*.ttf" />
   </ItemGroup>
 
-  <!-- Targets Revit 2025 on purpose so we don't depend on 2026-only APIs. Compile-only; Revit supplies these at runtime. -->
-  <ItemGroup>
+  <!-- net8.0 targets Revit 2025 on purpose so we don't depend on 2026-only APIs. net10.0 targets Revit 2027. Compile-only; Revit supplies these at runtime. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net8.0-windows'">
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(Revit2025ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(Revit2025ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows'">
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="$(Revit2027ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="$(Revit2027ApiVersion)" PrivateAssets="all" ExcludeAssets="runtime" />
   </ItemGroup>
 
 </Project>
