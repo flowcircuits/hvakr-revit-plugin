@@ -171,7 +171,7 @@ Endpoints currently consumed by the plugin:
 | GET    | `/v0/projects`                         | `Client.GetProjectsAsync`               |
 | GET    | `/v0/projects/{id}[?expand=true]`      | `Client.GetProjectDetailsAsync`         |
 | POST   | `/revit/v0/projects`                   | `Client.CreateProjectFromRevitAsync`    |
-| PATCH  | `/revit/v0/projects/{id}`              | `Client.UpdateProjectFromRevitAsync`    |
+| PATCH  | `/revit/v0/projects/{id}?commit=true`  | `Client.UpdateProjectFromRevitAsync`    |
 
 The Revit ingestion namespace is versioned independently from the core `/v0` API. Its request body is `{ projectAddress, projectName, projectRotationDegrees, revitSpaces[] }`. When field names change on one side, update the other in the same release cycle.
 
