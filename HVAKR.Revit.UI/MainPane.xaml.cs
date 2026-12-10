@@ -175,6 +175,10 @@ public partial class MainPane : UserControl
 
     private void AccountButton_Click(object sender, RoutedEventArgs e) => AccountMenu.IsOpen = !AccountMenu.IsOpen;
 
+    // A StaysOpen="False" popup closes on the mouse-down outside it, then the avatar's Click would reopen it.
+    // Taking the avatar out of hit testing while the menu is open lets that click only close the menu.
+    private void AccountMenu_OpenedOrClosed(object? sender, EventArgs e) => AccountButton.IsHitTestVisible = !AccountMenu.IsOpen;
+
     private void LogoutButton_Click(object sender, RoutedEventArgs e) => Logout();
 
     private void Logout()

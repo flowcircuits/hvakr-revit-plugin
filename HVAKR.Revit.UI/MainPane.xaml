@@ -550,7 +550,8 @@
                     </Border>
                 </Button>
                 <Popup x:Name="AccountMenu" PlacementTarget="{Binding ElementName=AccountButton}" Placement="Top"
-                       VerticalOffset="-4" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                       VerticalOffset="-4" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+                       Opened="AccountMenu_OpenedOrClosed" Closed="AccountMenu_OpenedOrClosed">
                     <Border Margin="8,0,8,12" Padding="4" Width="240" Background="{DynamicResource MenuBackground}"
                             BorderBrush="{DynamicResource DividerBrush}" BorderThickness="1" CornerRadius="4"
                             TextElement.FontFamily="{StaticResource SansFont}" TextElement.FontSize="14"
