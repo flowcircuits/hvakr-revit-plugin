@@ -34,7 +34,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 8.0.x
+          # .NET 8 builds and tests the Revit 2025/2026 targets; .NET 10 builds the Revit 2027 target.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -70,8 +73,9 @@ jobs:
           retention-days: 7
 
   revit-api:
-    # HVAKR.Revit compiles against 2026 and HVAKR.Revit.UI against 2025, but the same DLLs load in
-    # both. Compiling everything against each API catches a call that is missing from either version.
+    # For .NET 8, HVAKR.Revit compiles against 2026 and HVAKR.Revit.UI against 2025, but the same DLLs
+    # load in both. Compiling everything against each API catches a call that is missing from either
+    # version. Revit 2027 needs no entry: the .NET 10 target of every build compiles both projects against 2027.
     name: Compile against Revit ${{ matrix.revit }} API
     runs-on: windows-2025
     timeout-minutes: 20
@@ -93,7 +97,10 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
-          dotnet-version: 8.0.x
+          # .NET 8 builds and tests the Revit 2025/2026 targets; .NET 10 builds the Revit 2027 target.
+          dotnet-version: |
+            8.0.x
+            10.0.x
 
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

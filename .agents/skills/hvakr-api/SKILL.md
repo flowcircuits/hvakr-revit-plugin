@@ -114,10 +114,10 @@ C# consumer: `Client.CreateProjectFromRevitAsync(string revitPayloadJson)`.
 ```bash
 curl -X PATCH -H "$HVAKR_AUTH" -H "Content-Type: application/json" \
   -d '{ ... revit payload ... }' \
-  "https://api.hvakr.com/revit/v0/projects/{id}"
+  "https://api.hvakr.com/revit/v0/projects/{id}?commit=true"
 ```
 
-Same payload shape as POST. Merges the Revit geometry into an existing HVAKR project.
+Same payload shape as POST. Merges the Revit geometry into an existing HVAKR project. Without `commit=true` the API only previews the sync and writes nothing. Both respond `{ id, changes }`, where `changes.spaces` and `changes.levels` list the `created`, `updated`, and `deleted` entries with their `before` and `after` values.
 
 C# consumer: `Client.UpdateProjectFromRevitAsync(string projectId, string revitPayloadJson)`.
 
