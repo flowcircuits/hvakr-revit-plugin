@@ -14,12 +14,15 @@ public class App : IExternalApplication
     private const string TabName = "HVAKR";
     private const string PanelName = "HVAKR";
 
+    // F1 on the ribbon button opens this page. PackageContents.xml OnlineDocumentation uses the same URL.
+    private const string HelpUrl = "https://docs.hvakr.com/api/revit-plugin/";
+
     public Result OnStartup(UIControlledApplication application)
     {
         TryCreateRibbonTab(application, TabName);
 
         var panel = application.CreateRibbonPanel(TabName, PanelName);
-        panel.AddItem(new PushButtonData(
+        var button = panel.AddItem(new PushButtonData(
             name: "HVAKR_Toggle",
             text: "Show",
             assemblyName: Assembly.GetExecutingAssembly().Location,
@@ -29,6 +32,7 @@ public class App : IExternalApplication
             Image = new BitmapImage(new Uri("pack://application:,,,/HVAKR.Revit;component/Resources/HVAKR-16.png")),
             LargeImage = new BitmapImage(new Uri("pack://application:,,,/HVAKR.Revit;component/Resources/HVAKR-32.png")),
         });
+        button.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, HelpUrl));
 
         var pane = new MainPane();
         pane.ApplyTheme(UIThemeManager.CurrentTheme == UITheme.Dark);

@@ -119,6 +119,8 @@ Don't do `feet / 12.0` or `degrees * PI / 180` inline. `UnitUtils` is the single
 
 The plugin registers one ribbon tab (`HVAKR`), one panel, one button (`Show`), and one dockable pane GUID (`App.DockablePaneGuid` = `3c649293-...`). Changing the pane GUID or the `AddInId` (`F6EF6882-...` in `HVAKR.Revit/Bundle/HVAKR.addin`) orphans every user's existing state, so don't change them.
 
+F1 on the `Show` button opens `App.HelpUrl` (https://docs.hvakr.com/api/revit-plugin/), set with `RibbonItem.SetContextualHelp`. `OnlineDocumentation` in `HVAKR.Revit/Bundle/PackageContents.xml` points at the same page; change both together.
+
 ### `IExternalCommand` vs `IExternalEventHandler`
 
 - **`IExternalCommand`** (`ToggleDockablePaneCommand`) — called when the user clicks a ribbon button. Runs in Revit's API context; safe to call Revit API directly.
