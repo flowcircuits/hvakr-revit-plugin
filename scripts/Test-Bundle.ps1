@@ -13,7 +13,12 @@ param(
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-$expectedSeries = @("R2025", "R2026")
+# Revit 2025 and 2026 run .NET 8; Revit 2027 runs .NET 10.
+$expectedRuntimes = [ordered]@{
+    R2025 = ".NETCoreApp,Version=v8.0"
+    R2026 = ".NETCoreApp,Version=v8.0"
+    R2027 = ".NETCoreApp,Version=v10.0"
+}
 $addInId = "F6EF6882-4685-4EE2-8D99-8ECEB6914358"
 $entryClass = "HVAKR.Revit.App"
 
@@ -56,6 +61,7 @@ try {
 
     $components = @($package.ApplicationPackage.Components)
     $series = @($components | ForEach-Object { $_.RuntimeRequirements.SeriesMin })
+    $expectedSeries = @($expectedRuntimes.Keys)
     Assert-True ((Compare-Object $expectedSeries $series | Measure-Object).Count -eq 0) "Components cover $($series -join ', '), expected $($expectedSeries -join ', ')."
 
     foreach ($component in $components) {
@@ -92,6 +98,12 @@ try {
             $stream.Dispose()
         }
         Assert-True ($types -contains $entryClass) "$($addIn.Assembly) does not define $entryClass."
+
+        $depsPath = [System.IO.Path]::ChangeExtension($assembly, ".deps.json")
+        Assert-True (Test-Path $depsPath) "$($requirements.SeriesMin) has no $(Split-Path $depsPath -Leaf)."
+        $runtime = (Get-Content -Raw $depsPath | ConvertFrom-Json).runtimeTarget.name
+        $expectedRuntime = $expectedRuntimes[$requirements.SeriesMin]
+        Assert-True ($runtime -eq $expectedRuntime) "$($requirements.SeriesMin) ships a $runtime build, expected $expectedRuntime."
     }
 
     # 5. Every HVAKR DLL carries the release version. Release builds also check signatures.

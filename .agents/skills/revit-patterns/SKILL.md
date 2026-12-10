@@ -4,9 +4,9 @@ description: >-
     Autodesk Revit API patterns for the HVAKR plugin. Use when adding ribbon items, dockable panes,
     external commands, external event handlers, transactions, or any WPF↔Revit threading. Covers
     the Transaction model, IExternalCommand vs IExternalEventHandler, unit conversions, and the
-    Revit 2025/2026 API-version-skew convention used in this repo.
+    Revit 2025/2026/2027 API-version-skew convention used in this repo.
 license: Apache-2.0
-compatibility: Autodesk Revit 2025 and 2026 (net8.0-windows)
+compatibility: Autodesk Revit 2025 and 2026 (net8.0-windows), Revit 2027 (net10.0-windows)
 ---
 
 # Revit API Patterns
@@ -130,19 +130,21 @@ Common categories in this plugin:
 - `Line.CreateBound(XYZ p1, XYZ p2)` for finite lines; `Line.CreateUnbound` for rays.
 - `Plane.CreateByNormalAndOrigin(XYZ normal, XYZ origin)` — then `SketchPlane.Create(doc, plane)` to host curves.
 
-## Revit 2025 / 2026 version skew
+## Revit 2025 / 2026 / 2027 version skew
 
-`HVAKR.Revit.csproj` references Revit **2026** DLLs; `HVAKR.Revit.UI.csproj` references **2025**. The plugin is deployed to *both* 2025 and 2026 by the installer. That means:
+`HVAKR.Revit` and `HVAKR.Revit.UI` build twice. The `net8.0-windows` build ships to Revit 2025 and 2026: there `HVAKR.Revit.csproj` references Revit **2026** DLLs and `HVAKR.Revit.UI.csproj` references **2025**. The `net10.0-windows` build ships to Revit 2027 and references **2027** in both projects. That means:
 
 - APIs removed in 2026 but present in 2025 → fine in `HVAKR.Revit.UI`, broken in `HVAKR.Revit`.
 - APIs added in 2026 → off-limits in `HVAKR.Revit.UI`.
+- APIs removed in 2027 → the `net10.0-windows` build fails to compile; CI catches it.
 - Changes between point releases are rare but real (we've seen `GetProjectPosition`, `GetBoundarySegments`, `ActiveProjectLocation` shift around between 2023→2024→2025).
 
-**Convention:** annotate version-gated calls with a trailing comment: `// 2025.3` or `// 2026`. When you add a new Revit API call, verify it against both 2025 and 2026 SDK docs.
+**Convention:** annotate version-gated calls with a trailing comment: `// 2025.3` or `// 2026`. When you add a new Revit API call, verify it against the 2025, 2026, and 2027 SDK docs.
 
 Reference docs:
 - Revit 2025 API: https://www.revitapidocs.com/2025/
 - Revit 2026 API: https://www.revitapidocs.com/2026/
+- Revit 2027 API: https://www.revitapidocs.com/2027/
 
 ## Dialogs
 
