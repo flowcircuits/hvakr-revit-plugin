@@ -136,6 +136,8 @@ Repository setup required before the first release:
 1. Run the explicit `InstallLocal` target after closing every Revit process, or install the CI artifact zip by hand.
 2. Launch Revit 2025, 2026, or 2027. The **HVAKR** panel should appear on the ribbon's **Add-Ins** tab.
 3. Click the **HVAKR** button to open the dockable pane. Paste an HVAKR access token to log in.
+4. Restart Revit. The pane logs in again with the saved access token. **Log out** deletes the saved access token.
+5. Export a model that has MEP spaces, then one that has only rooms or only linked models. The export dialog states how many spaces or rooms it sent, and from where.
 
 ## Conventions
 
