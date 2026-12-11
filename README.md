@@ -28,7 +28,7 @@ The plugin ships as an Autodesk Autoloader bundle: `HVAKR-Revit-Plugin-<version>
 2. Close Revit.
 3. Download `HVAKR-Revit-Plugin.zip` from `https://storage.googleapis.com/hvakr-desktop-releases/revit/HVAKR-Revit-Plugin.zip`.
 4. Extract it. Move the `HVAKR.bundle` folder into `%AppData%\Autodesk\ApplicationPlugins`. Create that folder if it does not exist. The result is `%AppData%\Autodesk\ApplicationPlugins\HVAKR.bundle\PackageContents.xml`.
-5. Start Revit. The **HVAKR** tab appears on the ribbon.
+5. Start Revit. The **HVAKR** button appears in the **HVAKR** panel on the ribbon's **Add-Ins** tab.
 
 To update, close Revit, delete `%AppData%\Autodesk\ApplicationPlugins\HVAKR.bundle`, and repeat steps 3–5. To uninstall, close Revit and delete that folder.
 
@@ -134,8 +134,8 @@ Repository setup required before the first release:
 ### Testing in Revit
 
 1. Run the explicit `InstallLocal` target after closing every Revit process, or install the CI artifact zip by hand.
-2. Launch Revit 2025, 2026, or 2027. The `HVAKR` tab should appear on the ribbon.
-3. Click **Show** to open the dockable pane. Paste an HVAKR access token to log in.
+2. Launch Revit 2025, 2026, or 2027. The **HVAKR** panel should appear on the ribbon's **Add-Ins** tab.
+3. Click the **HVAKR** button to open the dockable pane. Paste an HVAKR access token to log in.
 
 ## Conventions
 

@@ -117,9 +117,9 @@ Don't do `feet / 12.0` or `degrees * PI / 180` inline. `UnitUtils` is the single
 
 ### Ribbon + dockable pane
 
-The plugin registers one ribbon tab (`HVAKR`), one panel, one button (`Show`), and one dockable pane GUID (`App.DockablePaneGuid` = `3c649293-...`). Changing the pane GUID or the `AddInId` (`F6EF6882-...` in `HVAKR.Revit/Bundle/HVAKR.addin`) orphans every user's existing state, so don't change them.
+The plugin adds one panel (`HVAKR`) to Revit's **Add-Ins** tab, with one button (`HVAKR`), and registers one dockable pane GUID (`App.DockablePaneGuid` = `3c649293-...`). Changing the pane GUID or the `AddInId` (`F6EF6882-...` in `HVAKR.Revit/Bundle/HVAKR.addin`) orphans every user's existing state, so don't change them. Autodesk's Revit publisher guidelines put a plug-in with a single panel on the Add-Ins tab; only a plug-in with several panels may add its own tab, so don't add one for a single button.
 
-F1 on the `Show` button opens `App.HelpUrl` (https://docs.hvakr.com/api/revit-plugin/), set with `RibbonItem.SetContextualHelp`. `OnlineDocumentation` in `HVAKR.Revit/Bundle/PackageContents.xml` points at the same page; change both together.
+F1 on the `HVAKR` button opens `App.HelpUrl` (https://docs.hvakr.com/api/revit-plugin/), set with `RibbonItem.SetContextualHelp`. `OnlineDocumentation` in `HVAKR.Revit/Bundle/PackageContents.xml` points at the same page; change both together.
 
 ### `IExternalCommand` vs `IExternalEventHandler`
 
