@@ -121,6 +121,8 @@ The plugin registers one ribbon tab (`HVAKR`), one panel, one button (`Show`), a
 
 F1 on the `Show` button opens `App.HelpUrl` (https://docs.hvakr.com/api/revit-plugin/), set with `RibbonItem.SetContextualHelp`. `OnlineDocumentation` in `HVAKR.Revit/Bundle/PackageContents.xml` points at the same page; change both together.
 
+The pane's **Privacy policy** link, on the login view and in the account menu, opens `MainPane.PrivacyPolicyUrl` (https://www.hvakr.com/privacy) in the default browser. The Autodesk Marketplace listing needs a visible privacy policy, so keep the link in both places.
+
 ### `IExternalCommand` vs `IExternalEventHandler`
 
 - **`IExternalCommand`** (`ToggleDockablePaneCommand`) — called when the user clicks a ribbon button. Runs in Revit's API context; safe to call Revit API directly.
