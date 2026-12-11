@@ -492,9 +492,9 @@
                     <TextBlock Text="Log in to sync your Revit model's spaces with HVAKR." TextWrapping="Wrap" TextAlignment="Center"
                                Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,24"/>
                     <Grid>
-                        <PasswordBox x:Name="ApiKeyBox" AutomationProperties.Name="API key"
+                        <PasswordBox x:Name="ApiKeyBox" AutomationProperties.Name="Access token"
                                      PasswordChanged="ApiKeyBox_PasswordChanged" KeyDown="ApiKeyBox_KeyDown"/>
-                        <TextBlock x:Name="ApiKeyPlaceholder" Text="Paste your HVAKR API key" Margin="8,0"
+                        <TextBlock x:Name="ApiKeyPlaceholder" Text="Paste your HVAKR access token" Margin="8,0"
                                    VerticalAlignment="Center" IsHitTestVisible="False"
                                    Foreground="{DynamicResource MutedTextBrush}"/>
                     </Grid>
@@ -502,7 +502,7 @@
                             Style="{StaticResource PrimaryButton}" Margin="0,12,0,0" Click="LoginButton_Click"/>
                     <TextBlock x:Name="LoginError" TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Visibility="Collapsed"
                                Foreground="{DynamicResource DangerTextBrush}"/>
-                    <TextBlock Text="Create an API key in HVAKR under Settings → Developer." FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Text="Create an access token in HVAKR under Settings → Developer → Create Access Token." FontSize="12" TextWrapping="Wrap"
                                TextAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" Margin="0,12,0,0"/>
                 </StackPanel>
 

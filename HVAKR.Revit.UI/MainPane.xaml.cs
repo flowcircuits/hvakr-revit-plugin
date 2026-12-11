@@ -86,7 +86,7 @@ public partial class MainPane : UserControl
         var apiKey = ApiKeyBox.Password.Trim();
         if (apiKey.Length == 0)
         {
-            ShowLoginError("Enter your HVAKR API key.");
+            ShowLoginError("Enter your HVAKR access token.");
             return;
         }
 
@@ -102,7 +102,7 @@ public partial class MainPane : UserControl
             Logger.LogError("Login failed", ex);
             Logout();
             ShowLoginError(ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden }
-                ? "That API key isn't valid."
+                ? "That access token isn't valid."
                 : "Couldn't log in. Check your connection and try again.");
         }
         finally
