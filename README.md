@@ -1,6 +1,6 @@
 # HVAKR Revit Plugin
 
-A Revit add-in that round-trips MEP spaces between [Revit](https://www.autodesk.com/products/revit) and the [HVAKR](https://www.hvakr.com) cloud platform, so mechanical engineers can run load calcs and equipment sizing without re-keying the model.
+A Revit add-in that sends MEP spaces from [Revit](https://www.autodesk.com/products/revit) to the [HVAKR](https://www.hvakr.com) cloud platform, so mechanical engineers can run load calcs and equipment sizing without re-keying the model. It creates or updates an HVAKR project and does not change the Revit model.
 
 ## Prerequisites
 
