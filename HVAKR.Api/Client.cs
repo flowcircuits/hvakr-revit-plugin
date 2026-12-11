@@ -55,6 +55,14 @@ public sealed class Client(HttpClient httpClient, string apiKey)
         return projects;
     }
 
+    public async Task<MeUser> GetMeAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/v0/me").ConfigureAwait(false);
+        var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return JsonConvert.DeserializeObject<MeResponse>(content)?.User
+            ?? throw new JsonSerializationException("The /me response was empty.");
+    }
+
     public async Task<ProjectDetails?> GetProjectDetailsAsync(string projectId, bool expand = false)
     {
         if (string.IsNullOrWhiteSpace(projectId))
@@ -75,7 +83,8 @@ public sealed class Client(HttpClient httpClient, string apiKey)
         if (string.IsNullOrWhiteSpace(projectId))
             throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-        return SendRevitPayloadAsync(new HttpMethod("PATCH"), $"/revit/v0/projects/{projectId}", revitPayloadJson);
+        // Without commit=true the API only previews the sync and writes nothing.
+        return SendRevitPayloadAsync(new HttpMethod("PATCH"), $"/revit/v0/projects/{projectId}?commit=true", revitPayloadJson);
     }
 
     private async Task<string> SendRevitPayloadAsync(HttpMethod method, string path, string payloadJson)

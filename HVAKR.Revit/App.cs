@@ -11,17 +11,18 @@ public class App : IExternalApplication
     // Do not change; changing it orphans every user's existing layout.
     public static readonly Guid DockablePaneGuid = new("3c649293-cdeb-4415-bbf1-d037ed56ba4e");
 
-    private const string TabName = "HVAKR";
+    // Autodesk's publisher guidelines put a single-panel plug-in on the Add-Ins tab, not on its own tab.
     private const string PanelName = "HVAKR";
+
+    // F1 on the ribbon button opens this page. PackageContents.xml OnlineDocumentation uses the same URL.
+    private const string HelpUrl = "https://docs.hvakr.com/api/revit-plugin/";
 
     public Result OnStartup(UIControlledApplication application)
     {
-        TryCreateRibbonTab(application, TabName);
-
-        var panel = application.CreateRibbonPanel(TabName, PanelName);
-        panel.AddItem(new PushButtonData(
+        var panel = application.CreateRibbonPanel(PanelName);
+        var button = panel.AddItem(new PushButtonData(
             name: "HVAKR_Toggle",
-            text: "Show",
+            text: "HVAKR",
             assemblyName: Assembly.GetExecutingAssembly().Location,
             className: typeof(ToggleDockablePaneCommand).FullName)
         {
@@ -29,6 +30,7 @@ public class App : IExternalApplication
             Image = new BitmapImage(new Uri("pack://application:,,,/HVAKR.Revit;component/Resources/HVAKR-16.png")),
             LargeImage = new BitmapImage(new Uri("pack://application:,,,/HVAKR.Revit;component/Resources/HVAKR-32.png")),
         });
+        button.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, HelpUrl));
 
         var pane = new MainPane();
         pane.ApplyTheme(UIThemeManager.CurrentTheme == UITheme.Dark);
@@ -43,18 +45,6 @@ public class App : IExternalApplication
     }
 
     public Result OnShutdown(UIControlledApplication application) => Result.Succeeded;
-
-    private static void TryCreateRibbonTab(UIControlledApplication application, string name)
-    {
-        try
-        {
-            application.CreateRibbonTab(name);
-        }
-        catch
-        {
-            // Revit throws if the tab already exists. That's fine.
-        }
-    }
 
     private sealed class PaneProvider(MainPane pane) : IDockablePaneProvider
     {

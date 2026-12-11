@@ -2,8 +2,8 @@
 name: hvakr-api
 description: >-
     HVAKR REST API reference, scoped to the endpoints this Revit plugin uses. Covers authentication,
-    the /v0/projects endpoints, and the independently versioned /revit/v0 ingestion namespace for
-    round-tripping Revit geometry. For the full HVAKR API surface, see the
+    the /v0/projects endpoints, and the independently versioned /revit/v0 ingestion namespace that
+    receives Revit geometry (one way, from Revit to HVAKR). For the full HVAKR API surface, see the
     interactive docs at https://api.hvakr.com/v0/docs/.
 license: Apache-2.0
 compatibility: Requires HVAKR_ACCESS_TOKEN env var (or per-user API key in the plugin)
@@ -95,6 +95,7 @@ The independently versioned `/revit/v0` namespace accepts **Revit-extracted geom
       "area": 250.5,
       "boundaries": [[{"x1": 0, "y1": 0, "x2": 10, "y2": 0}, ...]],
       "levelElevation": 0.0,
+      "levelId": "ghi-jkl-...",
       "name": "Office 101",
       "number": "101",
       "unboundedHeight": 10.0,
@@ -107,6 +108,8 @@ The independently versioned `/revit/v0` namespace accepts **Revit-extracted geom
 
 **Units in this payload are Revit internal (feet, square feet, cubic feet, degrees).** The HVAKR backend converts to its own data units (inches).
 
+`levelId` is the `Level.UniqueId` of the space's level, and the API requires it. The API matches each Revit level to an HVAKR level by this ID, so adding or removing a level in Revit does not move spaces to another HVAKR level.
+
 C# consumer: `Client.CreateProjectFromRevitAsync(string revitPayloadJson)`.
 
 ### Update project from Revit geometry
@@ -114,10 +117,10 @@ C# consumer: `Client.CreateProjectFromRevitAsync(string revitPayloadJson)`.
 ```bash
 curl -X PATCH -H "$HVAKR_AUTH" -H "Content-Type: application/json" \
   -d '{ ... revit payload ... }' \
-  "https://api.hvakr.com/revit/v0/projects/{id}"
+  "https://api.hvakr.com/revit/v0/projects/{id}?commit=true"
 ```
 
-Same payload shape as POST. Merges the Revit geometry into an existing HVAKR project.
+Same payload shape as POST. Merges the Revit geometry into an existing HVAKR project. Without `commit=true` the API only previews the sync and writes nothing. Both respond `{ id, changes }`, where `changes.spaces` and `changes.levels` list the `created`, `updated`, and `deleted` entries with their `before` and `after` values.
 
 C# consumer: `Client.UpdateProjectFromRevitAsync(string projectId, string revitPayloadJson)`.
 

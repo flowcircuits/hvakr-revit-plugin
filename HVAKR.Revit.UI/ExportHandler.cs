@@ -4,6 +4,7 @@ using Autodesk.Revit.DB.Mechanical;
 using Autodesk.Revit.UI;
 using HVAKR.Api;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace HVAKR.Revit.UI;
@@ -21,6 +22,9 @@ public class ExportHandler : IExternalEventHandler
     public Client? ApiClient { get; set; }
     public string? SelectedProjectId { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
+
+    /// <summary>Raised after a create succeeds, with the new project's ID, so the pane can list it.</summary>
+    public event Action<string?>? ProjectCreated;
 
     public void Execute(UIApplication app)
     {
@@ -45,8 +49,9 @@ public class ExportHandler : IExternalEventHandler
             switch (Direction)
             {
                 case SyncDirection.Create:
-                    ApiClient.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
+                    var created = ApiClient.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
                     TaskDialog.Show("HVAKR", $"Created a new HVAKR project from the Revit model. {exported}");
+                    ProjectCreated?.Invoke(ReadProjectId(created));
                     break;
 
                 case SyncDirection.Update when !string.IsNullOrWhiteSpace(SelectedProjectId):
@@ -70,6 +75,20 @@ public class ExportHandler : IExternalEventHandler
     }
 
     public string GetName() => "HVAKR Export Handler";
+
+    // The API answers { id, changes }. The project already exists, so an unreadable answer only means
+    // the pane refreshes its list without selecting the new project.
+    private static string? ReadProjectId(string responseJson)
+    {
+        try
+        {
+            return JObject.Parse(responseJson).Value<string>("id");
+        }
+        catch (JsonReaderException)
+        {
+            return null;
+        }
+    }
 
     private static (string Json, SpatialSource Source) BuildPayloadJson(Document document)
     {
@@ -165,16 +184,17 @@ public class ExportHandler : IExternalEventHandler
     private static object ToPayload(SourcedElement sourced)
     {
         var (element, transform, idPrefix) = sourced;
+        // HVAKR only consumes straight segments. Tessellate keeps a line as its two end points and
+        // splits an arc or spline into chords, so a room bounded by two arcs still exports a polygon.
         var boundaries = element.GetBoundarySegments(new SpatialElementBoundaryOptions())
             ?.Select(segmentList => segmentList
-                .Select(seg =>
+                .SelectMany(seg =>
                 {
-                    var curve = seg.GetCurve();
-                    var p1 = transform.OfPoint(curve.GetEndPoint(0));
-                    var p2 = transform.OfPoint(curve.GetEndPoint(1));
-                    // Arcs are approximated as their chord — HVAKR only consumes straight segments.
-                    return new { x1 = p1.X, y1 = p1.Y, x2 = p2.X, y2 = p2.Y };
+                    var points = seg.GetCurve().Tessellate().Select(transform.OfPoint).ToList();
+                    return points.Zip(points.Skip(1));
                 })
+                .Where(pair => !pair.First.IsAlmostEqualTo(pair.Second))
+                .Select(pair => new { x1 = pair.First.X, y1 = pair.First.Y, x2 = pair.Second.X, y2 = pair.Second.Y })
                 .ToList())
             .ToList()
             ?? [];
@@ -191,8 +211,9 @@ public class ExportHandler : IExternalEventHandler
             area = element.Area,
             boundaries,
             // ProjectElevation is relative to the internal origin, which the link transform maps into
-            // host coordinates. HVAKR only groups and orders levels by this value.
+            // host coordinates. HVAKR uses this value for the level elevation.
             levelElevation = transform.Origin.Z + element.Level!.ProjectElevation,
+            levelId = idPrefix + element.Level.UniqueId,
             name = element.Name,
             number = element.Number,
             unboundedHeight,

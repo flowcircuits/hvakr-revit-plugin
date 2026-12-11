@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repo is the **HVAKR Revit Plugin** — a .NET 8 / WPF plugin that connects Autodesk Revit to the HVAKR cloud platform (`https://api.hvakr.com/v0`). It lets mechanical engineers round-trip spaces, boundaries, and building data between Revit and HVAKR so they can run load calcs and design equipment without re-keying the model.
+This repo is the **HVAKR Revit Plugin** — a .NET 8 and .NET 10 / WPF plugin that connects Autodesk Revit to the HVAKR cloud platform (`https://api.hvakr.com/v0`). It lets mechanical engineers send spaces, boundaries, and building data from Revit to HVAKR to create or update a project, so they can run load calcs and design equipment without re-keying the model. It does not change the Revit model.
 
 This file documents the conventions and architecture for anyone (human or AI) working in the codebase.
 
@@ -64,12 +64,12 @@ dotnet format HVAKR.Revit.sln                    # run formatter / style analyze
 
 ### Cross-platform caveats
 
-The solution targets `net8.0-windows` everywhere. The Revit API comes from compile-only NuGet packages (`Nice3point.Revit.Api.*`), so Revit does not need to be installed to compile. Practically:
+The solution targets `net8.0-windows` everywhere. `HVAKR.Revit` and `HVAKR.Revit.UI` also target `net10.0-windows` for Revit 2027 (set in `Directory.Build.props`), so a build needs both the .NET 8 and .NET 10 SDKs. The Revit API comes from compile-only NuGet packages (`Nice3point.Revit.Api.*`), so Revit does not need to be installed to compile. Practically:
 
 - On macOS/Linux, the whole solution compiles with `dotnet build HVAKR.Revit.sln -p:EnableWindowsTargeting=true`. Do this before pushing; CI is not a compiler.
 - `HVAKR.Api.Tests` also runs there with the same flag. The updater tests fail off Windows because `HVAKR.Revit.Updater` is a `win-x64` app; everything else should pass.
 - `InstallLocal` and the signature checks in `Test-Bundle.ps1 -RequireSignature` are Windows-only.
-- To check Revit API compatibility locally, add `-p:Revit2025ApiVersion=<v> -p:Revit2026ApiVersion=<v>` with the same version for both. CI does this for 2025 and 2026.
+- To check Revit API compatibility locally, add `-p:Revit2025ApiVersion=<v> -p:Revit2026ApiVersion=<v>` with the same version for both. CI does this for 2025 and 2026. Every build already compiles the `net10.0-windows` target against Revit 2027.
 
 ### Pre-commit
 
@@ -119,7 +119,11 @@ Don't do `feet / 12.0` or `degrees * PI / 180` inline. `UnitUtils` is the single
 
 ### Ribbon + dockable pane
 
-The plugin registers one ribbon tab (`HVAKR`), one panel, one button (`Show`), and one dockable pane GUID (`App.DockablePaneGuid` = `3c649293-...`). Changing the pane GUID or the `AddInId` (`F6EF6882-...` in `HVAKR.Revit/Bundle/HVAKR.addin`) orphans every user's existing state, so don't change them.
+The plugin adds one panel (`HVAKR`) to Revit's **Add-Ins** tab, with one button (`HVAKR`), and registers one dockable pane GUID (`App.DockablePaneGuid` = `3c649293-...`). Changing the pane GUID or the `AddInId` (`F6EF6882-...` in `HVAKR.Revit/Bundle/HVAKR.addin`) orphans every user's existing state, so don't change them. Autodesk's Revit publisher guidelines put a plug-in with a single panel on the Add-Ins tab; only a plug-in with several panels may add its own tab, so don't add one for a single button.
+
+F1 on the `HVAKR` button opens `App.HelpUrl` (https://docs.hvakr.com/api/revit-plugin/), set with `RibbonItem.SetContextualHelp`. `OnlineDocumentation` in `HVAKR.Revit/Bundle/PackageContents.xml` points at the same page; change both together.
+
+The pane's **Privacy policy** link, on the login view and in the account menu, opens `MainPane.PrivacyPolicyUrl` (https://www.hvakr.com/privacy) in the default browser. The Autodesk Marketplace listing needs a visible privacy policy, so keep the link in both places.
 
 ### `IExternalCommand` vs `IExternalEventHandler`
 
@@ -136,10 +140,12 @@ Read-only extraction (`FilteredElementCollector`, reading element properties) do
 
 ### Revit API version skew
 
-- `HVAKR.Revit.csproj` references Revit **2026** DLLs.
-- `HVAKR.Revit.UI.csproj` references Revit **2025** DLLs.
+Revit 2025 and 2026 run .NET 8. Revit 2027 runs .NET 10. `HVAKR.Revit` and `HVAKR.Revit.UI` build once per runtime:
 
-This is intentional: the UI library targets the older surface to avoid APIs that break on 2025. When you add a Revit API call in `HVAKR.Revit.UI`, verify it exists in both 2025 and 2026 before merging. Annotate version-gated usage with a trailing `// 2025.3`-style comment when it matters.
+- `net8.0-windows`: `HVAKR.Revit.csproj` references Revit **2026** DLLs, and `HVAKR.Revit.UI.csproj` references Revit **2025** DLLs. The bundle ships this build in `Contents/2025` and `Contents/2026`.
+- `net10.0-windows`: both projects reference Revit **2027** DLLs. The bundle ships this build in `Contents/2027`.
+
+The `net8.0-windows` skew is intentional: the UI library targets the older surface to avoid APIs that break on 2025. When you add a Revit API call, verify it exists in 2025, 2026, and 2027 before merging. Annotate version-gated usage with a trailing `// 2025.3`-style comment when it matters.
 
 ## Logging
 
@@ -175,7 +181,7 @@ Endpoints currently consumed by the plugin:
 | GET    | `/v0/projects`                         | `Client.GetProjectsAsync`               |
 | GET    | `/v0/projects/{id}[?expand=true]`      | `Client.GetProjectDetailsAsync`         |
 | POST   | `/revit/v0/projects`                   | `Client.CreateProjectFromRevitAsync`    |
-| PATCH  | `/revit/v0/projects/{id}`              | `Client.UpdateProjectFromRevitAsync`    |
+| PATCH  | `/revit/v0/projects/{id}?commit=true`  | `Client.UpdateProjectFromRevitAsync`    |
 
 The Revit ingestion namespace is versioned independently from the core `/v0` API. Its request body is `{ projectAddress, projectName, projectRotationDegrees, revitSpaces[] }`. When field names change on one side, update the other in the same release cycle.
 
@@ -205,6 +211,6 @@ See `.claude/skills/hvakr-api/SKILL.md` for the API reference, or the interactiv
 - **Don't use the mixed-case `Hvakr`** — it's `HVAKR` (types, namespaces, UI) or `hvakr` (URLs, package names).
 - **Don't add `[JsonProperty]` unless the wire name genuinely differs.** Newtonsoft matches case-insensitively by default.
 - **Don't commit a real HVAKR API key.** Tests read from `HVAKR_ACCESS_TOKEN`.
-- **Don't assume Revit 2025 and 2026 have identical APIs.** Test against both before shipping.
+- **Don't assume Revit 2025, 2026, and 2027 have identical APIs.** Test against all three before shipping.
 - **Don't change `DockablePaneGuid`, `AddInId`, or the assembly name `HVAKR.Revit`.** All three are stable identifiers users depend on.
 - **Don't introduce a second logger or dialog helper.** One `Logger`, one `TaskDialog`/`MessageBox` split based on context.
