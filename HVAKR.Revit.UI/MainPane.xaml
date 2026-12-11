@@ -523,9 +523,14 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
+                                <TextBlock x:Name="NoProjectsText" Text="You have no HVAKR projects yet. Create one from this model."
+                                           TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
+                                           Foreground="{DynamicResource MutedTextBrush}"/>
 
-                                <TextBlock Text="Address" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"/>
-                                <TextBlock x:Name="AddressLabel" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
+                                <StackPanel x:Name="AddressField">
+                                    <TextBlock Text="Address" Style="{StaticResource FieldLabel}" Margin="0,12,0,4"/>
+                                    <TextBlock x:Name="AddressLabel" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
+                                </StackPanel>
 
                                 <Button x:Name="ExportButton" Content="Export to selected project" Tag="{StaticResource IconExport}"
                                         Style="{StaticResource PrimaryButton}" Margin="0,16,0,0"
