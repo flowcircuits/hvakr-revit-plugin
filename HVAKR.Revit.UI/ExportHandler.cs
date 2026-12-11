@@ -117,6 +117,8 @@ public class ExportHandler : IExternalEventHandler
             area = space.Area,
             boundaries,
             levelElevation = space.Level!.Elevation,
+            // Stable across syncs, so HVAKR keeps each Revit level on one HVAKR level.
+            levelId = space.Level.UniqueId,
             name = space.Name,
             number = space.Number,
             unboundedHeight = space.UnboundedHeight,
