@@ -127,8 +127,11 @@ public class ClientTests
         using var http = new HttpClient(handler);
         var client = new Client(http, "test-token");
 
-        await client.CreateProjectFromRevitAsync("{}");
+        var created = await client.CreateProjectFromRevitAsync("{}");
         await client.UpdateProjectFromRevitAsync("project-a", "{}");
+
+        // The pane reads the new project's id from this body to select it after a create.
+        Assert.Equal("""{"id":"created"}""", created);
 
         Assert.Collection(
             handler.Requests,

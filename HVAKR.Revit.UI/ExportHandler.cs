@@ -3,6 +3,7 @@ using Autodesk.Revit.DB.Mechanical;
 using Autodesk.Revit.UI;
 using HVAKR.Api;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace HVAKR.Revit.UI;
@@ -19,6 +20,9 @@ public class ExportHandler : IExternalEventHandler
     public Client? ApiClient { get; set; }
     public string? SelectedProjectId { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
+
+    /// <summary>Raised after a create succeeds, with the new project's ID, so the pane can list it.</summary>
+    public event Action<string?>? ProjectCreated;
 
     public void Execute(UIApplication app)
     {
@@ -40,8 +44,9 @@ public class ExportHandler : IExternalEventHandler
             switch (Direction)
             {
                 case SyncDirection.Create:
-                    ApiClient.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
+                    var created = ApiClient.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
                     TaskDialog.Show("HVAKR", "Created a new HVAKR project from the Revit model.");
+                    ProjectCreated?.Invoke(ReadProjectId(created));
                     break;
 
                 case SyncDirection.Update when !string.IsNullOrWhiteSpace(SelectedProjectId):
@@ -65,6 +70,20 @@ public class ExportHandler : IExternalEventHandler
     }
 
     public string GetName() => "HVAKR Export Handler";
+
+    // The API answers { id, changes }. The project already exists, so an unreadable answer only means
+    // the pane refreshes its list without selecting the new project.
+    private static string? ReadProjectId(string responseJson)
+    {
+        try
+        {
+            return JObject.Parse(responseJson).Value<string>("id");
+        }
+        catch (JsonReaderException)
+        {
+            return null;
+        }
+    }
 
     private static string BuildPayloadJson(Document document)
     {
