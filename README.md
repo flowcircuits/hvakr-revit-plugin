@@ -135,7 +135,7 @@ Repository setup required before the first release:
 
 1. Run the explicit `InstallLocal` target after closing every Revit process, or install the CI artifact zip by hand.
 2. Launch Revit 2025, 2026, or 2027. The `HVAKR` tab should appear on the ribbon.
-3. Click **Show** to open the dockable pane. Paste an HVAKR API key to log in.
+3. Click **Show** to open the dockable pane. Paste an HVAKR access token to log in.
 
 ## Conventions
 
