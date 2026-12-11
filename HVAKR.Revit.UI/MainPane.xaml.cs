@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
@@ -12,6 +13,8 @@ namespace HVAKR.Revit.UI;
 
 public partial class MainPane : UserControl
 {
+    private const string PrivacyPolicyUrl = "https://www.hvakr.com/privacy";
+
     private readonly IExportBridge? _exportBridge;
 
     private HttpClient? _httpClient;
@@ -29,6 +32,8 @@ public partial class MainPane : UserControl
         InitializeComponent();
         VersionText.Text = $"v{typeof(MainPane).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}";
         _exportBridge = exportBridge;
+        if (exportBridge is not null)
+            exportBridge.ProjectCreated += projectId => Dispatcher.InvokeAsync(() => RefreshProjectsAsync(projectId));
         UpdateLoggedInState();
     }
 
@@ -97,12 +102,6 @@ public partial class MainPane : UserControl
         await Task.WhenAll(meTask, projectsTask);
         var me = meTask.Result;
         var projects = projectsTask.Result;
-        if (projects.Count == 0)
-        {
-            Logout();
-            ShowLoginError("No projects found for this account.");
-            return;
-        }
 
         var name = $"{me.FirstName} {me.LastName}".Trim();
         AccountName.Text = name.Length > 0 ? name : me.Email ?? string.Empty;
@@ -110,14 +109,46 @@ public partial class MainPane : UserControl
         AvatarInitials.Text = GetInitials(me);
         AccountButton.ToolTip = AccountName.Text;
 
-        _projectsById = projects.ToDictionary(project => project.Id);
-        ProjectPicker.ItemsSource = projects
-            .Select(p => new ProjectListItem(p.Id, p.Name ?? p.Number ?? p.Id))
-            .ToList();
-        ProjectPicker.SelectedIndex = 0;
+        ShowProjects(projects, selectedId: null);
 
         _isLoggedIn = true;
         UpdateLoggedInState();
+    }
+
+    // Shows the project list after login and after Create new HVAKR project, selecting selectedId when it is listed.
+    private void ShowProjects(List<ProjectSummary> projects, string? selectedId)
+    {
+        _projectsById = projects.ToDictionary(project => project.Id);
+        var items = projects
+            .Select(p => new ProjectListItem(p.Id, p.Name ?? p.Number ?? p.Id))
+            .ToList();
+        ProjectPicker.ItemsSource = items;
+
+        // An account with no projects still logs in, so it can create its first project from the model.
+        var hasProjects = items.Count > 0;
+        ProjectPicker.IsEnabled = hasProjects;
+        NoProjectsText.Visibility = hasProjects ? Visibility.Collapsed : Visibility.Visible;
+        AddressField.Visibility = hasProjects ? Visibility.Visible : Visibility.Collapsed;
+        ProjectPicker.SelectedIndex = hasProjects ? Math.Max(0, items.FindIndex(item => item.Id == selectedId)) : -1;
+        // A new list can keep an equal ProjectListItem selected without raising SelectionChanged, so sync here too.
+        ShowSelectedProject();
+    }
+
+    // Runs on the pane's dispatcher after ExportHandler creates a project, so the new project is listed and selected.
+    private async Task RefreshProjectsAsync(string? createdProjectId)
+    {
+        if (_apiClient is not { } client) return;
+        try
+        {
+            var projects = await client.GetProjectsAsync();
+            if (client != _apiClient) return; // logged out, or logged in again, while the list loaded
+            ShowProjects(projects, createdProjectId ?? _selectedProject?.Id);
+        }
+        catch (Exception ex)
+        {
+            // The project was created and the user was told so; only the list is stale until the next login.
+            Logger.LogError("Project list refresh after create failed", ex);
+        }
     }
 
     private void ShowLoginError(string message)
@@ -173,6 +204,25 @@ public partial class MainPane : UserControl
         ApiKeyBox.Focus();
     }
 
+    // Shown on the login view and in the account menu, so anyone can read the policy before or after logging in.
+    private void PrivacyPolicyButton_Click(object sender, RoutedEventArgs e)
+    {
+        AccountMenu.IsOpen = false;
+        try
+        {
+            Process.Start(new ProcessStartInfo(PrivacyPolicyUrl) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to open the privacy policy", ex);
+            MessageBox.Show(
+                $"Couldn't open your browser. Read the HVAKR privacy policy at {PrivacyPolicyUrl}",
+                "HVAKR",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
     private void Logout()
     {
         _isLoggedIn = false;
@@ -186,16 +236,17 @@ public partial class MainPane : UserControl
 
     private void ProjectPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ProjectPicker.SelectedItem is not ProjectListItem item) return;
-        _selectedProject = null;
-        AddressLabel.Text = string.Empty;
-        ExportButton.IsEnabled = false;
+        if (ProjectPicker.SelectedItem is not ProjectListItem) return;
+        ShowSelectedProject();
+    }
 
-        if (!_projectsById.TryGetValue(item.Id, out var project)) return;
-
-        _selectedProject = project;
-        AddressLabel.Text = project.Address ?? string.Empty;
-        ExportButton.IsEnabled = true;
+    private void ShowSelectedProject()
+    {
+        _selectedProject = ProjectPicker.SelectedItem is ProjectListItem item && _projectsById.TryGetValue(item.Id, out var project)
+            ? project
+            : null;
+        AddressLabel.Text = _selectedProject?.Address ?? string.Empty;
+        ExportButton.IsEnabled = _selectedProject is not null;
     }
 
     private void ExportButton_Click(object sender, RoutedEventArgs e)
@@ -252,6 +303,7 @@ public partial class MainPane : UserControl
         Client? ApiClient { get; set; }
         string? SelectedProjectId { get; set; }
         SyncDirection Direction { get; set; }
+        event Action<string?>? ProjectCreated;
         void Raise();
     }
 
@@ -281,6 +333,12 @@ public partial class MainPane : UserControl
         {
             get => _handler.Direction;
             set => _handler.Direction = value;
+        }
+
+        public event Action<string?>? ProjectCreated
+        {
+            add => _handler.ProjectCreated += value;
+            remove => _handler.ProjectCreated -= value;
         }
 
         public void Raise() => _event.Raise();
