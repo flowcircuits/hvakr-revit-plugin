@@ -177,9 +177,26 @@ public partial class MainPane : UserControl
 
     // A StaysOpen="False" popup closes on the mouse-down outside it, then the avatar's Click would reopen it.
     // Taking the avatar out of hit testing while the menu is open lets that click only close the menu.
-    private void AccountMenu_OpenedOrClosed(object? sender, EventArgs e) => AccountButton.IsHitTestVisible = !AccountMenu.IsOpen;
+    // Focus moves into the menu so a keyboard user can reach Log out; Tab cycles inside it and Escape returns to the avatar.
+    private void AccountMenu_OpenedOrClosed(object? sender, EventArgs e)
+    {
+        AccountButton.IsHitTestVisible = !AccountMenu.IsOpen;
+        if (AccountMenu.IsOpen) LogoutButton.Focus();
+    }
 
-    private void LogoutButton_Click(object sender, RoutedEventArgs e) => Logout();
+    private void AccountMenu_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        AccountMenu.IsOpen = false;
+        AccountButton.Focus();
+    }
+
+    private void LogoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        Logout();
+        ApiKeyBox.Focus();
+    }
 
     private void Logout()
     {
