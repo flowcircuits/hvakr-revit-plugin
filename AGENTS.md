@@ -196,6 +196,7 @@ See `.claude/skills/hvakr-api/SKILL.md` for the API reference, or the interactiv
 - There is no version to bump in the repo. The Release workflow passes one version through every assembly, `PackageContents.xml`, the zip name, and the tag.
 - `release.yml` only creates a draft GitHub release. Publishing the draft triggers `publish-to-gcs.yml`, the only path to `gs://hvakr-desktop-releases/revit/`. Never write outside `revit/` in that bucket.
 - `BuildBundle` packages without installing. `InstallLocal` is the only developer target that installs.
+- The plugin does not check for updates. The Autodesk App Store installs and updates it, and its guidelines reject unexpected internet calls, so the pane calls only the HVAKR API. Nothing calls `HVAKR.Api/Updates` or `HVAKR.Revit.Updater` any more; don't wire them back into the pane.
 
 ## Common Pitfalls
 
