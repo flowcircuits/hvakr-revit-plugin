@@ -95,6 +95,7 @@ The independently versioned `/revit/v0` namespace accepts **Revit-extracted geom
       "area": 250.5,
       "boundaries": [[{"x1": 0, "y1": 0, "x2": 10, "y2": 0}, ...]],
       "levelElevation": 0.0,
+      "levelId": "ghi-jkl-...",
       "name": "Office 101",
       "number": "101",
       "unboundedHeight": 10.0,
@@ -106,6 +107,8 @@ The independently versioned `/revit/v0` namespace accepts **Revit-extracted geom
 ```
 
 **Units in this payload are Revit internal (feet, square feet, cubic feet, degrees).** The HVAKR backend converts to its own data units (inches).
+
+`levelId` is the `Level.UniqueId` of the space's level, and the API requires it. The API matches each Revit level to an HVAKR level by this ID, so adding or removing a level in Revit does not move spaces to another HVAKR level.
 
 C# consumer: `Client.CreateProjectFromRevitAsync(string revitPayloadJson)`.
 
