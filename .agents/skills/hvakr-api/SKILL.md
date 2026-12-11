@@ -2,8 +2,8 @@
 name: hvakr-api
 description: >-
     HVAKR REST API reference, scoped to the endpoints this Revit plugin uses. Covers authentication,
-    the /v0/projects endpoints, and the independently versioned /revit/v0 ingestion namespace for
-    round-tripping Revit geometry. For the full HVAKR API surface, see the
+    the /v0/projects endpoints, and the independently versioned /revit/v0 ingestion namespace that
+    receives Revit geometry (one way, from Revit to HVAKR). For the full HVAKR API surface, see the
     interactive docs at https://api.hvakr.com/v0/docs/.
 license: Apache-2.0
 compatibility: Requires HVAKR_ACCESS_TOKEN env var (or per-user API key in the plugin)

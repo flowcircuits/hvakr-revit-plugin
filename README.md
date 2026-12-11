@@ -1,6 +1,6 @@
 # HVAKR Revit Plugin
 
-A Revit add-in that round-trips MEP spaces between [Revit](https://www.autodesk.com/products/revit) and the [HVAKR](https://www.hvakr.com) cloud platform, so mechanical engineers can run load calcs and equipment sizing without re-keying the model.
+A Revit add-in that sends MEP spaces from [Revit](https://www.autodesk.com/products/revit) to the [HVAKR](https://www.hvakr.com) cloud platform, so mechanical engineers can run load calcs and equipment sizing without re-keying the model. It creates or updates an HVAKR project and does not change the Revit model.
 
 ## Prerequisites
 
@@ -114,7 +114,7 @@ Revit behavior still needs manual validation in Revit 2025, 2026, and 2027.
 
 Releases are deliberate. Merging to `master` only builds and tests.
 
-1. Run the **Release** workflow from `master` with a `major.minor.patch` version. It needs approval on the `production` environment. It fails if the tag or a release (including a draft) already exists. It builds, tests, signs the HVAKR DLLs with Azure Artifact Signing, checks signatures and versions, and creates a **draft** GitHub release with the zip and its `.sha256`. It does not create a tag or touch GCS.
+1. Run the **Release** workflow from `master` with a `major.minor.patch` version. It needs approval on the `production` environment. It fails if the tag or a release (including a draft) already exists. It builds, tests, signs the HVAKR DLLs with Azure Artifact Signing, checks signatures and versions, and creates a **draft** GitHub release with the zip and its `.sha256`. It does not create a tag or touch GCS. If none of the Azure signing secrets and variables below are set, it skips signing and creates an unsigned draft titled `(unsigned)`, which Publish to GCS refuses; if only some are set, it fails.
 2. Review the draft. Test the zip in Revit 2025, 2026, and 2027.
 3. Click **Publish release**. GitHub creates the tag on the built commit.
 4. **Publish to GCS** starts on the `release: published` event. It needs `production` approval again. It skips prereleases and refuses releases that are not on `master` or whose assets were not uploaded by the Release workflow. It downloads the zip, re-checks its SHA256, signatures, versions, and layout, and writes:
