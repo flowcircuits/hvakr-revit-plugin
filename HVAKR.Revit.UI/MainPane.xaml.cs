@@ -13,6 +13,8 @@ namespace HVAKR.Revit.UI;
 
 public partial class MainPane : UserControl
 {
+    private const string PrivacyPolicyUrl = "https://www.hvakr.com/privacy";
+
     private readonly IExportBridge? _exportBridge;
     private readonly UpdateService _updateService = new();
     private readonly bool _canInstallUpdates;
@@ -224,6 +226,25 @@ public partial class MainPane : UserControl
     {
         Logout();
         ApiKeyBox.Focus();
+    }
+
+    // Shown on the login view and in the account menu, so anyone can read the policy before or after logging in.
+    private void PrivacyPolicyButton_Click(object sender, RoutedEventArgs e)
+    {
+        AccountMenu.IsOpen = false;
+        try
+        {
+            Process.Start(new ProcessStartInfo(PrivacyPolicyUrl) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to open the privacy policy", ex);
+            MessageBox.Show(
+                $"Couldn't open your browser. Read the HVAKR privacy policy at {PrivacyPolicyUrl}",
+                "HVAKR",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     private void Logout()
