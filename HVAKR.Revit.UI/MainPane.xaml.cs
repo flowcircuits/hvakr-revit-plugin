@@ -122,12 +122,6 @@ public partial class MainPane : UserControl
         await Task.WhenAll(meTask, projectsTask);
         var me = meTask.Result;
         var projects = projectsTask.Result;
-        if (projects.Count == 0)
-        {
-            Logout();
-            ShowLoginError("No projects found for this account.");
-            return;
-        }
 
         var name = $"{me.FirstName} {me.LastName}".Trim();
         AccountName.Text = name.Length > 0 ? name : me.Email ?? string.Empty;
@@ -139,7 +133,15 @@ public partial class MainPane : UserControl
         ProjectPicker.ItemsSource = projects
             .Select(p => new ProjectListItem(p.Id, p.Name ?? p.Number ?? p.Id))
             .ToList();
-        ProjectPicker.SelectedIndex = 0;
+
+        // An account with no projects still logs in, so it can create its first project from the model.
+        var hasProjects = projects.Count > 0;
+        ProjectPicker.IsEnabled = hasProjects;
+        NoProjectsText.Visibility = hasProjects ? Visibility.Collapsed : Visibility.Visible;
+        AddressField.Visibility = hasProjects ? Visibility.Visible : Visibility.Collapsed;
+        // ProjectPicker_SelectionChanged enables Export once a project is selected.
+        ExportButton.IsEnabled = false;
+        ProjectPicker.SelectedIndex = hasProjects ? 0 : -1;
 
         _isLoggedIn = true;
         UpdateLoggedInState();
