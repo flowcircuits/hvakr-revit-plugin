@@ -1,23 +1,17 @@
 # Copies a verified, published release zip to gs://<bucket>/revit/. Called only by publish-to-gcs.yml.
 #
-# Order matters. Users only ever see the alias and latest.json, so they move last:
+# Order matters. Users only ever see the alias, so it moves last:
 #   1. revit/releases/<v>/HVAKR-Revit-Plugin-<v>.zip  immutable, never overwritten
 #   2. revit/HVAKR-Revit-Plugin.zip                   stable alias, server-side copy of (1)
-#   3. revit/latest.json                              points at (1)
 # Each step is verified over public HTTPS before the next one starts. A rerun is safe:
-# an identical immutable object is accepted, and the alias and manifest are rewritten with the same bytes.
+# an identical immutable object is accepted, and the alias is rewritten with the same bytes.
+# No revit/latest.json is written: no plugin reads it since the self-update code was deleted.
 param(
     [Parameter(Mandatory = $true)]
     [string]$Zip,
 
     [Parameter(Mandatory = $true)]
     [string]$Version,
-
-    [Parameter(Mandatory = $true)]
-    [string]$PublishedAt,
-
-    [Parameter(Mandatory = $true)]
-    [string]$ReleaseUrl,
 
     [string]$Bucket = "hvakr-desktop-releases",
 
@@ -26,11 +20,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $public = "$PublicBaseUrl/$Bucket"
 $immutable = "revit/releases/$Version/HVAKR-Revit-Plugin-$Version.zip"
 $alias = "revit/HVAKR-Revit-Plugin.zip"
-$manifestObject = "revit/latest.json"
 $hash = (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "HVAKR.Publish.$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -41,8 +35,8 @@ function Get-RevitUri([string]$Object) {
     "gs://$Bucket/$Object"
 }
 
-# SHA256 of the public object, or $null if it does not exist.
-function Get-PublicHash([string]$Object) {
+# Downloads the public object and returns its local path, or $null if it does not exist.
+function Save-PublicObject([string]$Object) {
     $path = Join-Path $work ([guid]::NewGuid().ToString("N"))
     try {
         Invoke-WebRequest "$public/$Object" -OutFile $path -Headers @{ "Cache-Control" = "no-cache" }
@@ -50,16 +44,28 @@ function Get-PublicHash([string]$Object) {
         if ($_.Exception.Response.StatusCode.value__ -eq 404) { return $null }
         throw
     }
-    (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $path
 }
 
-function Get-PublicManifest {
+# SHA256 of the public object, or $null if it does not exist.
+function Get-PublicHash([string]$Object) {
+    $path = Save-PublicObject $Object
+    if ($path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+
+# Version the stable alias serves, read from its PackageContents.xml, or $null if there is no alias yet.
+# Every alias is a copy of a zip that Test-Bundle.ps1 checked, so its AppVersion is the release version.
+function Get-AliasVersion {
+    $path = Save-PublicObject $alias
+    if (!$path) { return $null }
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($path)
     try {
-        Invoke-RestMethod "$public/$manifestObject" -Headers @{ "Cache-Control" = "no-cache" }
-    } catch {
-        if ($_.Exception.Response.StatusCode.value__ -eq 404) { return $null }
-        throw
+        $reader = [System.IO.StreamReader]::new($archive.GetEntry("HVAKR.bundle/PackageContents.xml").Open())
+        try { [xml]$package = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally {
+        $archive.Dispose()
     }
+    [version]$package.ApplicationPackage.AppVersion
 }
 
 try {
@@ -75,36 +81,15 @@ try {
     if ((Get-PublicHash $immutable) -ne $hash) { throw "Public $immutable does not match SHA256 $hash." }
 
     # Publishing an older patch after a newer release must not roll users back.
-    $current = Get-PublicManifest
-    if ($current -and [version]$current.version -gt [version]$Version) {
-        Write-Host "::notice::latest.json is at $($current.version), newer than $Version. Leaving the alias and latest.json alone."
+    $current = Get-AliasVersion
+    if ($current -and $current -gt [version]$Version) {
+        Write-Host "::notice::$alias already serves $current, newer than $Version. Leaving the alias alone."
         return
     }
 
     # 2. Stable alias, copied server-side from the verified immutable object.
     gcloud storage cp (Get-RevitUri $immutable) (Get-RevitUri $alias) --cache-control="no-cache" --content-type=application/zip
     if ((Get-PublicHash $alias) -ne $hash) { throw "Public $alias does not match SHA256 $hash." }
-
-    # 3. latest.json last, schema 1. The plugin does not read it; it describes the latest release.
-    $manifest = [ordered]@{
-        schemaVersion = 1
-        version = $Version
-        publishedAt = $PublishedAt
-        installer = [ordered]@{
-            url = "$public/$immutable"
-            sha256 = $hash
-            size = (Get-Item $Zip).Length
-        }
-        releaseNotesUrl = $ReleaseUrl
-    }
-    $manifestPath = Join-Path $work "latest.json"
-    $manifest | ConvertTo-Json -Depth 4 | Set-Content $manifestPath -Encoding utf8NoBOM
-    gcloud storage cp $manifestPath (Get-RevitUri $manifestObject) --cache-control="no-cache" --content-type=application/json
-
-    $published = Get-PublicManifest
-    if ($published.version -ne $Version) { throw "Public latest.json version is $($published.version), expected $Version." }
-    if ($published.installer.sha256 -ne $hash) { throw "Public latest.json SHA256 does not match." }
-    if ($published.installer.url -ne "$public/$immutable") { throw "Public latest.json URL is $($published.installer.url)." }
 
     Write-Host "Published $Version. SHA256 $hash"
 } finally {

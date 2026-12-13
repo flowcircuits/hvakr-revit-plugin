@@ -94,7 +94,7 @@ dotnet test HVAKR.Api.Tests
 - Each `.addin` uses a relative `Assembly` path, so the bundle works from any `ApplicationPlugins` folder.
 - `UpgradeCode` never changes. `ProductCode` is derived from the version, so each release gets a new one.
 - To support a new Revit release, add a `Components` entry, a `Copy` pair in `PrepareBundle`, and the series and its .NET runtime in `scripts/Test-Bundle.ps1`. If the release moves to a new .NET version, also add a target framework to `HVAKR.Revit` and `HVAKR.Revit.UI` with that release's API packages.
-- Local builds report `0.0.0-dev`. Release automation passes one version through the assemblies, `PackageContents.xml`, zip name, tag, and `latest.json`.
+- Local builds report `0.0.0-dev`. Release automation passes one version through the assemblies, `PackageContents.xml`, zip name, and tag.
 
 ## CI
 
@@ -119,10 +119,9 @@ Releases are deliberate. Merging to `master` only builds and tests.
 3. Click **Publish release**. GitHub creates the tag on the built commit.
 4. **Publish to GCS** starts on the `release: published` event. It needs `production` approval again. It skips prereleases and refuses releases that are not on `master` or whose assets were not uploaded by the Release workflow. It downloads the zip, re-checks its SHA256, signatures, versions, and layout, and writes:
    - `revit/releases/X.Y.Z/HVAKR-Revit-Plugin-X.Y.Z.zip`, immutable and never overwritten
-   - `revit/HVAKR-Revit-Plugin.zip`, the stable download link
-   - `revit/latest.json`, last
+   - `revit/HVAKR-Revit-Plugin.zip`, the stable download link, last
 
-   Each object is verified over public HTTPS before the next is written. Rerunning is safe. Publishing an older version after a newer one updates only its immutable object. If a run fails, rerun it or dispatch **Publish to GCS** with the tag.
+   Each object is verified over public HTTPS before the next is written. Rerunning is safe. Publishing an older version after a newer one updates only its immutable object: the script reads the version in the stable link's `PackageContents.xml` and leaves the link alone when it is newer. If a run fails, rerun it or dispatch **Publish to GCS** with the tag.
 
 Repository setup required before the first release:
 
