@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using HVAKR.Api;
 using HVAKR.Api.Models;
-using HVAKR.Api.Updates;
 using ExternalEvent = Autodesk.Revit.UI.ExternalEvent;
 
 namespace HVAKR.Revit.UI;
@@ -15,16 +15,13 @@ public partial class MainPane : UserControl
     private const string PrivacyPolicyUrl = "https://www.hvakr.com/privacy";
 
     private readonly IExportBridge? _exportBridge;
-    private readonly UpdateService _updateService = new();
     private readonly CredentialStore _credentialStore = new();
-    private readonly bool _canInstallUpdates;
 
     private HttpClient? _httpClient;
     private Client? _apiClient;
     private Dictionary<string, ProjectSummary> _projectsById = new();
     private ProjectSummary? _selectedProject;
     private bool _isLoggedIn;
-    private bool _retryingFailedUpdate;
 
     public MainPane() : this(new RevitExportBridge())
     {
@@ -33,9 +30,8 @@ public partial class MainPane : UserControl
     private MainPane(IExportBridge? exportBridge)
     {
         InitializeComponent();
-        VersionText.Text = $"v{_updateService.CurrentVersion}";
+        VersionText.Text = $"v{typeof(MainPane).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}";
         _exportBridge = exportBridge;
-        _canInstallUpdates = exportBridge is not null;
         if (exportBridge is not null)
             exportBridge.ProjectCreated += projectId => Dispatcher.InvokeAsync(() => RefreshProjectsAsync(projectId));
         UpdateLoggedInState();
@@ -56,20 +52,6 @@ public partial class MainPane : UserControl
 
         var savedApiKey = _credentialStore.Load();
         if (savedApiKey is not null) await TryLoginAsync(savedApiKey, isSavedKey: true);
-
-        if (ShowSavedUpdateStatus()) return;
-
-        CheckForUpdatesButton.IsEnabled = false;
-        try
-        {
-            var result = await _updateService.CheckAsync(force: false);
-            if (result.Outcome == UpdateCheckOutcome.Ready || result.Outcome == UpdateCheckOutcome.Throttled)
-                ShowReadyUpdate(result.State);
-        }
-        finally
-        {
-            CheckForUpdatesButton.IsEnabled = true;
-        }
     }
 
     private void UpdateLoggedInState()
@@ -78,7 +60,6 @@ public partial class MainPane : UserControl
         MainView.Visibility = _isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
         HeaderLogo.Visibility = _isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
         AccountButton.Visibility = _isLoggedIn ? Visibility.Visible : Visibility.Collapsed;
-        UpdateBanner.Margin = _isLoggedIn ? new Thickness(12, 0, 12, 12) : new Thickness(12);
 
         if (!_isLoggedIn)
         {
@@ -343,107 +324,6 @@ public partial class MainPane : UserControl
             "HVAKR",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
-    }
-
-    private bool ShowSavedUpdateStatus()
-    {
-        var status = _updateService.LoadStatus();
-        if (status is null) return false;
-
-        if (status.Succeeded)
-        {
-            MessageBox.Show(
-                $"HVAKR Revit Plugin {status.Version} was installed successfully.",
-                "HVAKR",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            _updateService.AcknowledgeSuccessfulUpdate(status);
-            return false;
-        }
-
-        _retryingFailedUpdate = true;
-        UpdateMessage.Text = $"Update {status.Version} failed: {status.Error}";
-        UpdatePrimaryButton.Content = "Retry";
-        UpdatePrimaryButton.IsEnabled = _canInstallUpdates;
-        ReleaseNotesButton.Visibility = Visibility.Collapsed;
-        UpdateLaterButton.Visibility = Visibility.Visible;
-        UpdateBanner.Visibility = Visibility.Visible;
-        return true;
-    }
-
-    private void ShowReadyUpdate(UpdateState state)
-    {
-        if (state.ReadyVersion is null || state.ReadyVersion == state.DismissedVersion) return;
-
-        _retryingFailedUpdate = false;
-        UpdateMessage.Text = $"HVAKR Revit Plugin {state.ReadyVersion} is ready to install.";
-        UpdatePrimaryButton.Content = "Install after Revit closes";
-        UpdatePrimaryButton.IsEnabled = _canInstallUpdates;
-        ReleaseNotesButton.Visibility = string.IsNullOrWhiteSpace(state.ReleaseNotesUrl)
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-        UpdateLaterButton.Visibility = Visibility.Visible;
-        UpdateBanner.Visibility = Visibility.Visible;
-    }
-
-    private async void CheckForUpdatesButton_Click(object sender, RoutedEventArgs e)
-    {
-        CheckForUpdatesButton.IsEnabled = false;
-        CheckForUpdatesButton.ToolTip = "Checking for updates…";
-        try
-        {
-            var result = await _updateService.CheckAsync(force: true);
-            if (result.Outcome == UpdateCheckOutcome.Ready)
-            {
-                ShowReadyUpdate(result.State);
-            }
-            else if (result.Outcome == UpdateCheckOutcome.Current)
-            {
-                MessageBox.Show("HVAKR Revit Plugin is up to date.", "HVAKR", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-            else if (result.Outcome == UpdateCheckOutcome.Failed)
-            {
-                MessageBox.Show($"The update check failed: {result.Error}", "HVAKR", MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-        }
-        finally
-        {
-            CheckForUpdatesButton.ToolTip = "Check for updates";
-            CheckForUpdatesButton.IsEnabled = true;
-        }
-    }
-
-    private void UpdatePrimaryButton_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            _updateService.LaunchUpdater(Environment.ProcessId);
-            _updateService.ClearStatus();
-            UpdateMessage.Text = _retryingFailedUpdate
-                ? "The update will retry after every Revit process closes."
-                : "The update will install after every Revit process closes.";
-            UpdatePrimaryButton.IsEnabled = false;
-            ReleaseNotesButton.Visibility = Visibility.Collapsed;
-            UpdateLaterButton.Visibility = Visibility.Collapsed;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError("Failed to launch updater", ex);
-            MessageBox.Show($"The updater could not start: {ex.Message}", "HVAKR", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-    }
-
-    private void ReleaseNotesButton_Click(object sender, RoutedEventArgs e)
-    {
-        var url = _updateService.LoadState().ReleaseNotesUrl;
-        if (string.IsNullOrWhiteSpace(url)) return;
-        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-    }
-
-    private void UpdateLaterButton_Click(object sender, RoutedEventArgs e)
-    {
-        _updateService.DismissReadyUpdate();
-        UpdateBanner.Visibility = Visibility.Collapsed;
     }
 
     private interface IExportBridge

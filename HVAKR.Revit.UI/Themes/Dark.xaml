@@ -23,8 +23,6 @@
     <SolidColorBrush x:Key="SelectedItemBackground" Color="#E43102"/>
     <SolidColorBrush x:Key="SelectedItemText" Color="#FFEFEB"/>
 
-    <SolidColorBrush x:Key="CalloutBackground" Color="#33FD491A"/>
-    <SolidColorBrush x:Key="CalloutAccent" Color="#FFEFEB"/>
     <SolidColorBrush x:Key="SuccessTagBackground" Color="#33238551"/>
     <SolidColorBrush x:Key="SuccessTagText" Color="#72CA9B"/>
     <SolidColorBrush x:Key="DangerTextBrush" Color="#FA999C"/>
