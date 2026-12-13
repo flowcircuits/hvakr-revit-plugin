@@ -67,7 +67,7 @@ dotnet format HVAKR.Revit.sln                    # run formatter / style analyze
 The solution targets `net8.0-windows` everywhere. `HVAKR.Revit` and `HVAKR.Revit.UI` also target `net10.0-windows` for Revit 2027 (set in `Directory.Build.props`), so a build needs both the .NET 8 and .NET 10 SDKs. The Revit API comes from compile-only NuGet packages (`Nice3point.Revit.Api.*`), so Revit does not need to be installed to compile. Practically:
 
 - On macOS/Linux, the whole solution compiles with `dotnet build HVAKR.Revit.sln -p:EnableWindowsTargeting=true`. Do this before pushing; CI is not a compiler.
-- `HVAKR.Api.Tests` also runs there with the same flag. The updater tests fail off Windows because `HVAKR.Revit.Updater` is a `win-x64` app; everything else should pass.
+- `HVAKR.Api.Tests` also runs there with the same flag, and every test should pass.
 - `InstallLocal` and the signature checks in `Test-Bundle.ps1 -RequireSignature` are Windows-only.
 - To check Revit API compatibility locally, add `-p:Revit2025ApiVersion=<v> -p:Revit2026ApiVersion=<v>` with the same version for both. CI does this for 2025 and 2026. Every build already compiles the `net10.0-windows` target against Revit 2027.
 
@@ -202,7 +202,7 @@ See `.claude/skills/hvakr-api/SKILL.md` for the API reference, or the interactiv
 - There is no version to bump in the repo. The Release workflow passes one version through every assembly, `PackageContents.xml`, the zip name, and the tag.
 - `release.yml` only creates a draft GitHub release. Publishing the draft triggers `publish-to-gcs.yml`, the only path to `gs://hvakr-desktop-releases/revit/`. Never write outside `revit/` in that bucket.
 - `BuildBundle` packages without installing. `InstallLocal` is the only developer target that installs.
-- The plugin does not check for updates. The Autodesk App Store installs and updates it, and its guidelines reject unexpected internet calls, so the pane calls only the HVAKR API. Nothing calls `HVAKR.Api/Updates` or `HVAKR.Revit.Updater` any more; don't wire them back into the pane.
+- The plugin does not check for updates. The Autodesk App Store installs and updates it, and its guidelines reject unexpected internet calls, so the pane calls only the HVAKR API. The self-update code (`HVAKR.Api/Updates` and the `HVAKR.Revit.Updater` executable) was deleted after 1.0.0; don't add an update check or updater back.
 
 ## Common Pitfalls
 

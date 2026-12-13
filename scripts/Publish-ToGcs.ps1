@@ -85,7 +85,7 @@ try {
     gcloud storage cp (Get-RevitUri $immutable) (Get-RevitUri $alias) --cache-control="no-cache" --content-type=application/zip
     if ((Get-PublicHash $alias) -ne $hash) { throw "Public $alias does not match SHA256 $hash." }
 
-    # 3. latest.json last. Schema 1 is what HVAKR.Api.Updates.UpdateManifest validates.
+    # 3. latest.json last, schema 1. The plugin does not read it; it describes the latest release.
     $manifest = [ordered]@{
         schemaVersion = 1
         version = $Version
