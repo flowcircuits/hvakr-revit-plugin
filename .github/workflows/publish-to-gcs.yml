@@ -54,10 +54,7 @@ jobs:
             if (!$asset) { throw "Release $env:TAG has no $name asset." }
             if ($asset.uploader.login -ne "github-actions[bot]") { throw "$name was uploaded by $($asset.uploader.login), not release.yml." }
           }
-          $publishedAt = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:TAG" --jq .published_at
           "VERSION=$version" >> $env:GITHUB_ENV
-          "PUBLISHED_AT=$publishedAt" >> $env:GITHUB_ENV
-          "RELEASE_URL=$($release.html_url)" >> $env:GITHUB_ENV
           "ASSET_DIGEST=$(($release.assets | Where-Object name -eq "HVAKR-Revit-Plugin-$version.zip").digest)" >> $env:GITHUB_ENV
 
       - name: Checkout the released commit
@@ -86,6 +83,6 @@ jobs:
       - name: Setup Google Cloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Publish immutable zip, then stable alias, then latest.json
+      - name: Publish immutable zip, then stable alias
         shell: pwsh
-        run: ./scripts/Publish-ToGcs.ps1 -Zip "release/HVAKR-Revit-Plugin-$env:VERSION.zip" -Version $env:VERSION -PublishedAt $env:PUBLISHED_AT -ReleaseUrl $env:RELEASE_URL
+        run: ./scripts/Publish-ToGcs.ps1 -Zip "release/HVAKR-Revit-Plugin-$env:VERSION.zip" -Version $env:VERSION
