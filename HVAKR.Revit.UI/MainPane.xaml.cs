@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Windows;
@@ -16,6 +15,7 @@ public partial class MainPane : UserControl
     private const string PrivacyPolicyUrl = "https://www.hvakr.com/privacy";
 
     private readonly IExportBridge? _exportBridge;
+    private readonly CredentialStore _credentialStore = new();
 
     private HttpClient? _httpClient;
     private Client? _apiClient;
@@ -35,6 +35,7 @@ public partial class MainPane : UserControl
         if (exportBridge is not null)
             exportBridge.ProjectCreated += projectId => Dispatcher.InvokeAsync(() => RefreshProjectsAsync(projectId));
         UpdateLoggedInState();
+        Loaded += MainPane_Loaded;
     }
 
     public static MainPane CreateForHarness() => new(exportBridge: null);
@@ -44,6 +45,14 @@ public partial class MainPane : UserControl
         {
             Source = new Uri($"/HVAKR.Revit.UI;component/Themes/{(dark ? "Dark" : "Light")}.xaml", UriKind.Relative),
         };
+
+    private async void MainPane_Loaded(object sender, RoutedEventArgs e)
+    {
+        Loaded -= MainPane_Loaded;
+
+        var savedApiKey = _credentialStore.Load();
+        if (savedApiKey is not null) await TryLoginAsync(savedApiKey, isSavedKey: true);
+    }
 
     private void UpdateLoggedInState()
     {
@@ -70,20 +79,38 @@ public partial class MainPane : UserControl
             return;
         }
 
+        await TryLoginAsync(apiKey, isSavedKey: false);
+    }
+
+    private async Task TryLoginAsync(string apiKey, bool isSavedKey)
+    {
         LoginError.Visibility = Visibility.Collapsed;
         LoginButton.IsEnabled = false;
         LoginButton.Content = "Logging in…";
         try
         {
             await LoginAsync(apiKey);
+            _credentialStore.Save(apiKey);
         }
         catch (Exception ex)
         {
             Logger.LogError("Login failed", ex);
             Logout();
-            ShowLoginError(ex is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden }
-                ? "That access token isn't valid."
-                : "Couldn't log in. Check your connection and try again.");
+            var failure = LoginFailures.Classify(ex);
+            if (isSavedKey && failure == LoginFailure.InvalidKey)
+                _credentialStore.Clear();
+            else if (isSavedKey)
+                ApiKeyBox.Password = apiKey;
+
+            var message = failure switch
+            {
+                LoginFailure.InvalidKey when isSavedKey => "Your saved access token is no longer valid. Enter a current token.",
+                LoginFailure.InvalidKey => "That access token isn't valid.",
+                LoginFailure.NoApiAccess => "Your access token was accepted. Check that your account has an active HVAKR license and that your plan includes API access.",
+                _ when isSavedKey => null,
+                _ => "Couldn't log in. Check your connection and try again.",
+            };
+            if (message is not null) ShowLoginError(message);
         }
         finally
         {
@@ -118,8 +145,8 @@ public partial class MainPane : UserControl
     // Shows the project list after login and after Create new HVAKR project, selecting selectedId when it is listed.
     private void ShowProjects(List<ProjectSummary> projects, string? selectedId)
     {
-        _projectsById = projects.ToDictionary(project => project.Id);
-        var items = projects
+        _projectsById = projects.Where(project => !project.IsArchived).ToDictionary(project => project.Id);
+        var items = _projectsById.Values
             .Select(p => new ProjectListItem(p.Id, p.Name ?? p.Number ?? p.Id))
             .ToList();
         ProjectPicker.ItemsSource = items;
@@ -200,6 +227,7 @@ public partial class MainPane : UserControl
 
     private void LogoutButton_Click(object sender, RoutedEventArgs e)
     {
+        _credentialStore.Clear();
         Logout();
         ApiKeyBox.Focus();
     }
