@@ -20,11 +20,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 $PSNativeCommandUseErrorActionPreference = $true
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $public = "$PublicBaseUrl/$Bucket"
 $immutable = "revit/releases/$Version/HVAKR-Revit-Plugin-$Version.zip"
 $alias = "revit/HVAKR-Revit-Plugin.zip"
-$releasesPrefix = "revit/releases/"
 $hash = (Get-FileHash $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $work = Join-Path ([System.IO.Path]::GetTempPath()) "HVAKR.Publish.$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -35,8 +35,8 @@ function Get-RevitUri([string]$Object) {
     "gs://$Bucket/$Object"
 }
 
-# SHA256 of the public object, or $null if it does not exist.
-function Get-PublicHash([string]$Object) {
+# Downloads the public object and returns its local path, or $null if it does not exist.
+function Save-PublicObject([string]$Object) {
     $path = Join-Path $work ([guid]::NewGuid().ToString("N"))
     try {
         Invoke-WebRequest "$public/$Object" -OutFile $path -Headers @{ "Cache-Control" = "no-cache" }
@@ -44,20 +44,28 @@ function Get-PublicHash([string]$Object) {
         if ($_.Exception.Response.StatusCode.value__ -eq 404) { return $null }
         throw
     }
-    (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $path
 }
 
-# Every version under revit/releases/, listed through the bucket's public JSON API.
-function Get-PublishedVersions {
-    $uri = "$PublicBaseUrl/storage/v1/b/$Bucket/o?prefix=$releasesPrefix&delimiter=/&fields=prefixes,nextPageToken"
-    $pageToken = $null
-    do {
-        $page = Invoke-RestMethod ($pageToken ? "$uri&pageToken=$([uri]::EscapeDataString($pageToken))" : $uri) -Headers @{ "Cache-Control" = "no-cache" }
-        foreach ($prefix in @($page.prefixes)) {
-            if ($prefix -match '^revit/releases/(\d+\.\d+\.\d+)/$') { [version]$Matches[1] }
-        }
-        $pageToken = $page.nextPageToken
-    } while ($pageToken)
+# SHA256 of the public object, or $null if it does not exist.
+function Get-PublicHash([string]$Object) {
+    $path = Save-PublicObject $Object
+    if ($path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+}
+
+# Version the stable alias serves, read from its PackageContents.xml, or $null if there is no alias yet.
+# Every alias is a copy of a zip that Test-Bundle.ps1 checked, so its AppVersion is the release version.
+function Get-AliasVersion {
+    $path = Save-PublicObject $alias
+    if (!$path) { return $null }
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($path)
+    try {
+        $reader = [System.IO.StreamReader]::new($archive.GetEntry("HVAKR.bundle/PackageContents.xml").Open())
+        try { [xml]$package = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally {
+        $archive.Dispose()
+    }
+    [version]$package.ApplicationPackage.AppVersion
 }
 
 try {
@@ -73,11 +81,9 @@ try {
     if ((Get-PublicHash $immutable) -ne $hash) { throw "Public $immutable does not match SHA256 $hash." }
 
     # Publishing an older patch after a newer release must not roll users back.
-    $versions = @(Get-PublishedVersions)
-    if ([version]$Version -notin $versions) { throw "Listing $releasesPrefix did not find $Version." }
-    $newest = $versions | Sort-Object -Descending | Select-Object -First 1
-    if ($newest -gt [version]$Version) {
-        Write-Host "::notice::$releasesPrefix already has $newest, newer than $Version. Leaving the alias alone."
+    $current = Get-AliasVersion
+    if ($current -and $current -gt [version]$Version) {
+        Write-Host "::notice::$alias already serves $current, newer than $Version. Leaving the alias alone."
         return
     }
 

@@ -63,6 +63,17 @@ jobs:
           ref: ${{ env.TAG }}
           persist-credentials: false
 
+      # The publisher comes from the workflow's own commit, so a manual rerun from master of an older tag
+      # passes the arguments that script expects. Test-Bundle.ps1 in the next step still comes from the release.
+      - name: Checkout the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: publisher
+          sparse-checkout: scripts/Publish-ToGcs.ps1
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Download and re-verify the release asset
         shell: pwsh
         run: |
@@ -85,4 +96,4 @@ jobs:
 
       - name: Publish immutable zip, then stable alias
         shell: pwsh
-        run: ./scripts/Publish-ToGcs.ps1 -Zip "release/HVAKR-Revit-Plugin-$env:VERSION.zip" -Version $env:VERSION
+        run: ./publisher/scripts/Publish-ToGcs.ps1 -Zip "release/HVAKR-Revit-Plugin-$env:VERSION.zip" -Version $env:VERSION

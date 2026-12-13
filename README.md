@@ -121,7 +121,7 @@ Releases are deliberate. Merging to `master` only builds and tests.
    - `revit/releases/X.Y.Z/HVAKR-Revit-Plugin-X.Y.Z.zip`, immutable and never overwritten
    - `revit/HVAKR-Revit-Plugin.zip`, the stable download link, last
 
-   Each object is verified over public HTTPS before the next is written. Rerunning is safe. Publishing an older version after a newer one updates only its immutable object: the script lists `revit/releases/` through the bucket's public JSON API and leaves the alias alone when a newer version is there. If a run fails, rerun it or dispatch **Publish to GCS** with the tag.
+   Each object is verified over public HTTPS before the next is written. Rerunning is safe. Publishing an older version after a newer one updates only its immutable object: the script reads the version in the stable link's `PackageContents.xml` and leaves the link alone when it is newer. If a run fails, rerun it or dispatch **Publish to GCS** with the tag.
 
 Repository setup required before the first release:
 
