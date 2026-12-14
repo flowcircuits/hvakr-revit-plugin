@@ -54,16 +54,24 @@ jobs:
             if (!$asset) { throw "Release $env:TAG has no $name asset." }
             if ($asset.uploader.login -ne "github-actions[bot]") { throw "$name was uploaded by $($asset.uploader.login), not release.yml." }
           }
-          $publishedAt = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:TAG" --jq .published_at
           "VERSION=$version" >> $env:GITHUB_ENV
-          "PUBLISHED_AT=$publishedAt" >> $env:GITHUB_ENV
-          "RELEASE_URL=$($release.html_url)" >> $env:GITHUB_ENV
           "ASSET_DIGEST=$(($release.assets | Where-Object name -eq "HVAKR-Revit-Plugin-$version.zip").digest)" >> $env:GITHUB_ENV
 
       - name: Checkout the released commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      # The publisher comes from the workflow's own commit, so a manual rerun from master of an older tag
+      # passes the arguments that script expects. Test-Bundle.ps1 in the next step still comes from the release.
+      - name: Checkout the publisher
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: publisher
+          sparse-checkout: scripts/Publish-ToGcs.ps1
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Download and re-verify the release asset
@@ -86,6 +94,6 @@ jobs:
       - name: Setup Google Cloud CLI
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Publish immutable zip, then stable alias, then latest.json
+      - name: Publish immutable zip, then stable alias
         shell: pwsh
-        run: ./scripts/Publish-ToGcs.ps1 -Zip "release/HVAKR-Revit-Plugin-$env:VERSION.zip" -Version $env:VERSION -PublishedAt $env:PUBLISHED_AT -ReleaseUrl $env:RELEASE_URL
+        run: ./publisher/scripts/Publish-ToGcs.ps1 -Zip "release/HVAKR-Revit-Plugin-$env:VERSION.zip" -Version $env:VERSION
