@@ -2,9 +2,11 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using HVAKR.Api;
 using HVAKR.Api.Models;
 using ExternalEvent = Autodesk.Revit.UI.ExternalEvent;
@@ -371,6 +373,14 @@ public partial class MainPane : UserControl
         ExportCalloutIcon.Data = (Geometry)FindResource($"IconCallout{intent}");
         ExportCalloutMessage.Text = message;
         ExportCallout.Visibility = Visibility.Visible;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!ExportCallout.IsVisible) return;
+
+            ExportCallout.BringIntoView();
+            UIElementAutomationPeer.CreatePeerForElement(ExportCalloutMessage)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }, DispatcherPriority.Loaded);
     }
 
     private void ClearExportCallout() => ExportCallout.Visibility = Visibility.Collapsed;
