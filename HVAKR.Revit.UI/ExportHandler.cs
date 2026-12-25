@@ -42,7 +42,8 @@ public class ExportHandler : IExternalEventHandler
 
         try
         {
-            var (payloadJson, spatialSource) = BuildPayloadJson(uiDocument.Document);
+            var document = uiDocument.Document;
+            var (payloadJson, spatialSource) = BuildPayloadJson(document);
             var exported = spatialSource.Elements.Count == 0
                 ? "No placed MEP spaces or rooms were found in this model or its loaded links."
                 : $"Found {spatialSource.Elements.Count} {spatialSource.Description}.";
@@ -52,9 +53,12 @@ public class ExportHandler : IExternalEventHandler
             switch (Direction)
             {
                 case SyncDirection.Create:
-                    var idempotencyKey = _createIdempotency.GetOrCreateKey(payloadJson);
+                    var documentKey = string.IsNullOrWhiteSpace(document.PathName)
+                        ? $"session:{document.GetHashCode()}"
+                        : document.PathName;
+                    var idempotencyKey = _createIdempotency.GetOrCreateKey(documentKey, payloadJson);
                     var created = ApiClient.CreateProjectFromRevitAsync(payloadJson, idempotencyKey).GetAwaiter().GetResult();
-                    _createIdempotency.MarkSucceeded();
+                    _createIdempotency.MarkSucceeded(documentKey);
                     var skipped = created.SkippedRevitSpaces.Count;
                     var skippedSummary = skipped > 0 ? $" Skipped Revit spaces: {skipped}." : string.Empty;
                     TaskDialog.Show("HVAKR", $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}");

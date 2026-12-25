@@ -5,25 +5,20 @@ namespace HVAKR.Api;
 
 public sealed class CreateIdempotencyTracker
 {
-    private string? _pendingPayloadHash;
-    private string? _pendingKey;
+    private readonly Dictionary<string, (string PayloadHash, string Key)> _pendingKeys = new();
 
-    public string GetOrCreateKey(string payloadJson)
+    public string GetOrCreateKey(string documentKey, string payloadJson)
     {
         var payloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payloadJson)));
-        if (payloadHash == _pendingPayloadHash && _pendingKey is not null)
+        if (_pendingKeys.TryGetValue(documentKey, out var pending) && pending.PayloadHash == payloadHash)
         {
-            return _pendingKey;
+            return pending.Key;
         }
 
-        _pendingPayloadHash = payloadHash;
-        _pendingKey = Guid.NewGuid().ToString("D");
-        return _pendingKey;
+        var key = Guid.NewGuid().ToString("D");
+        _pendingKeys[documentKey] = (payloadHash, key);
+        return key;
     }
 
-    public void MarkSucceeded()
-    {
-        _pendingPayloadHash = null;
-        _pendingKey = null;
-    }
+    public void MarkSucceeded(string documentKey) => _pendingKeys.Remove(documentKey);
 }
