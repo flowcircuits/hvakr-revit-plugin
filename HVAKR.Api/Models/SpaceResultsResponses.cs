@@ -11,6 +11,7 @@ public class ProjectSpacesResponse
 public class LinkedSpace
 {
     public string? RevitId { get; set; }
+    public string? SpaceTypeId { get; set; }
 }
 
 /// <summary>
@@ -20,8 +21,17 @@ public class LinkedSpace
 public class CalculationsResponse
 {
     public List<JToken> Errors { get; set; } = [];
+    public List<CalculationFinding> Findings { get; set; } = [];
     public LoadsSection? Loads { get; set; }
     public AirflowsSection? Airflows { get; set; }
+}
+
+/// <summary>A HVAKR Diagnostics finding. <c>EntityId</c> is a space or space type id, depending on the check.</summary>
+public class CalculationFinding
+{
+    public string Check { get; set; } = "";
+    public string? EntityId { get; set; }
+    public string? Field { get; set; }
 }
 
 public class LoadsSection

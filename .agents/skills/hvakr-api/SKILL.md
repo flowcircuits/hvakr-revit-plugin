@@ -81,7 +81,7 @@ Response deserializes to `HVAKR.Api.Models.ProjectDetails`. Key fields: `Id`, `N
 curl -s -H "$HVAKR_AUTH" "https://api.hvakr.com/v0/projects/{id}/calculations?include=loads,airflows"
 ```
 
-C# consumer: `Client.GetSpaceImportDataAsync(projectId)`, which also reads `?expand=spaces` for each space's `revitId`. Sections are keyed by HVAKR space id, in data units (BTU/h, cfm), and leave out what the calculator could not evaluate. Imported values:
+C# consumer: `Client.GetSpaceImportDataAsync(projectId)`, which also reads `?expand=spaces` for each space's `revitId`. Sections are keyed by HVAKR space id, in data units (BTU/h, cfm), and leave out what the calculator could not evaluate. A load with a failed component can still be returned. `findings` flags it, not `errors`: `coolingLoadComplete` / `heatingLoadComplete` name the space in `entityId`, but HVAKR does not run those while a load input check fails, so also read `spaceTypeSetpoints` and `spaceTypeHumidity` (`entityId` is the space type id) and `spaceTypeAssigned` (space id). The import leaves a flagged load and the space's supply and return airflows alone, and warns on any load input error. Imported values:
 
 | Revit design parameter | Response field                                  |
 | ---------------------- | ----------------------------------------------- |

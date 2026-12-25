@@ -101,6 +101,72 @@ public class SpaceImportTests
         Assert.Contains("Kept existing values on 2 spaces split in HVAKR", message);
     }
 
+    [Fact]
+    public void A_load_flagged_as_incomplete_is_not_written()
+    {
+        var project = Deserialize<ProjectSpacesResponse>("""
+            { "spaces": { "noSetpoint": { "revitId": "uid-1" }, "ok": { "revitId": "uid-2" } } }
+            """);
+        var calculations = Deserialize<CalculationsResponse>("""
+            {
+              "findings": [
+                { "check": "coolingLoadComplete", "entityType": "space", "entityId": "noSetpoint", "severity": "error" }
+              ],
+              "loads": {
+                "spaces": {
+                  "noSetpoint": { "cooling": { "peak": { "withPlenum": { "loads": { "total": 250 } } } } },
+                  "ok": { "cooling": { "peak": { "withPlenum": { "loads": { "total": 900 } } } } }
+                },
+                "spaceHeatingLoads": { "noSetpoint": { "total": 700 }, "ok": { "total": 300 } }
+              },
+              "airflows": {
+                "spaces": {
+                  "noSetpoint": { "max": { "design": { "supply": 40, "return": 40, "exhaust": 60 } } },
+                  "ok": { "max": { "design": { "supply": 100, "return": 90, "exhaust": 0 } } }
+                }
+              }
+            }
+            """);
+
+        var data = SpaceImportData.Create(project, calculations);
+
+        Assert.Equal(new SpaceResults(null, 700, null, null, 60), data.ResultsByRevitId["uid-1"]);
+        Assert.Equal(new SpaceResults(900, 300, 100, 90, 0), data.ResultsByRevitId["uid-2"]);
+        Assert.Equal(1, data.IncompleteLoadSpaceCount);
+        Assert.Equal(0, data.PartialSpaceCount);
+        var (isComplete, message) = data.Describe(2, 0, NoRejections);
+        Assert.False(isComplete);
+        Assert.Contains("Skipped incomplete HVAKR loads and their airflows on 1 space.", message);
+    }
+
+    [Fact]
+    public void A_space_type_without_a_cooling_setpoint_keeps_the_cooling_load()
+    {
+        var project = Deserialize<ProjectSpacesResponse>("""
+            { "spaces": { "a": { "revitId": "uid-1", "spaceTypeId": "office" } } }
+            """);
+        var calculations = Deserialize<CalculationsResponse>("""
+            {
+              "findings": [
+                { "check": "spaceTypeSetpoints", "entityType": "spaceType", "entityId": "office", "field": "coolingTemp", "severity": "error" }
+              ],
+              "loads": {
+                "spaces": { "a": { "cooling": { "peak": { "withPlenum": { "loads": { "total": 250 } } } } } },
+                "spaceHeatingLoads": { "a": { "total": 700 } }
+              },
+              "airflows": { "spaces": { "a": { "max": { "design": { "supply": 40, "return": 40, "exhaust": 60 } } } } }
+            }
+            """);
+
+        var data = SpaceImportData.Create(project, calculations);
+
+        Assert.Equal(new SpaceResults(null, 700, null, null, 60), data.ResultsByRevitId["uid-1"]);
+        var (isComplete, message) = data.Describe(1, 0, NoRejections);
+        Assert.False(isComplete);
+        Assert.Contains("Skipped incomplete HVAKR loads and their airflows on 1 space.", message);
+        Assert.Contains("HVAKR has errors in its load inputs", message);
+    }
+
     private static T Deserialize<T>(string json) => Newtonsoft.Json.JsonConvert.DeserializeObject<T>(json)!;
 
     [Fact]
