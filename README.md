@@ -1,6 +1,6 @@
 # HVAKR Revit Plugin
 
-A Revit add-in that sends MEP spaces from [Revit](https://www.autodesk.com/products/revit) to the [HVAKR](https://www.hvakr.com) cloud platform, so mechanical engineers can run load calcs and equipment sizing without re-keying the model. It creates or updates an HVAKR project and does not change the Revit model.
+A Revit add-in that sends MEP spaces from [Revit](https://www.autodesk.com/products/revit) to the [HVAKR](https://www.hvakr.com) cloud platform, so mechanical engineers can run load calcs and equipment sizing without re-keying the model. It creates or updates an HVAKR project, and can import the calculated loads and airflows back into the model. The import writes the design cooling load, design heating load, and specified supply, return, and exhaust airflow of each MEP space in the host model that is linked to an HVAKR space. Rooms and linked-model spaces are not written. It is one Revit transaction, so **Undo** reverts it.
 
 ## Prerequisites
 

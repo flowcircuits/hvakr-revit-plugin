@@ -1,0 +1,122 @@
+using System.Net;
+using Xunit;
+
+namespace HVAKR.Api.Tests;
+
+public class SpaceImportTests
+{
+    private const string Project = """
+        {
+          "id": "p",
+          "spaces": {
+            "a": { "id": "a", "revitId": "uid-1" },
+            "b": { "id": "b", "revitId": "uid-1" },
+            "exhaustOnly": { "id": "exhaustOnly", "revitId": "uid-2" },
+            "empty": { "id": "empty", "revitId": "uid-3" },
+            "drawn": { "id": "drawn" }
+          }
+        }
+        """;
+
+    private const string Calculations = """
+        {
+          "errors": [{ "name": "Error", "message": "bad duct" }],
+          "findings": [],
+          "loads": {
+            "spaces": {
+              "a": { "area": 100, "occupancy": 1, "cooling": { "peak": { "withPlenum": { "loads": { "total": 1000.5 } }, "withoutPlenum": { "loads": { "total": 1 } } } } },
+              "b": { "area": 100, "occupancy": 1, "cooling": { "peak": { "withPlenum": { "loads": { "total": 500 } } } } }
+            },
+            "spaceHeatingLoads": { "a": { "total": 700 }, "b": { "total": 300 } }
+          },
+          "airflows": {
+            "spaces": {
+              "a": { "max": { "design": { "supply": 200, "return": 180, "exhaust": 0, "outside": 20, "relief": 0 } } },
+              "b": { "max": { "design": { "supply": 100, "return": 90, "exhaust": 0 } } },
+              "exhaustOnly": { "max": { "design": { "supply": 0, "return": 0, "exhaust": 70 } } },
+              "empty": { "max": { "design": { "supply": 0, "return": 0, "exhaust": 0 } } }
+            }
+          }
+        }
+        """;
+
+    private static readonly Dictionary<string, int> NoRejections = new();
+
+    [Fact]
+    public async Task Results_are_matched_by_revit_id_and_split_spaces_are_added_together()
+    {
+        var handler = new FakeApi(Project, Calculations);
+        using var http = new HttpClient(handler);
+
+        var data = await new Client(http, "key").GetSpaceImportDataAsync("p");
+
+        Assert.Equal(
+            ["/v0/projects/p?expand=spaces", "/v0/projects/p/calculations?include=loads,airflows"],
+            handler.Requests);
+        Assert.Equal(["uid-1", "uid-2"], data.ResultsByRevitId.Keys.Order());
+        Assert.Equal(new SpaceResults(1500.5, 1000, 300, 270, 0), data.ResultsByRevitId["uid-1"]);
+        Assert.Equal(new SpaceResults(null, null, 0, 0, 70), data.ResultsByRevitId["uid-2"]);
+        Assert.Equal(1, data.UnlinkedSpaceCount);
+        Assert.Equal(1, data.UncalculatedSpaceCount);
+        Assert.Equal(1, data.CalculationErrorCount);
+    }
+
+    [Fact]
+    public async Task A_response_without_the_requested_sections_is_an_error()
+    {
+        using var http = new HttpClient(new FakeApi(Project, """{ "errors": [], "findings": [] }"""));
+
+        await Assert.ThrowsAsync<Newtonsoft.Json.JsonSerializationException>(
+            () => new Client(http, "key").GetSpaceImportDataAsync("p"));
+    }
+
+    [Fact]
+    public void A_complete_import_reports_only_the_count()
+    {
+        var data = new SpaceImportData(new Dictionary<string, SpaceResults> { ["uid"] = new(1, 1, 1, 1, 1) }, 0, 0, 0);
+
+        var (isComplete, message) = data.Describe(1, 0, NoRejections);
+
+        Assert.True(isComplete);
+        Assert.Equal("Imported loads and airflows into 1 MEP space. Use Undo in Revit to revert.", message);
+    }
+
+    [Fact]
+    public void A_partial_import_explains_what_was_left_out()
+    {
+        var data = new SpaceImportData(new Dictionary<string, SpaceResults> { ["uid"] = new(1, 1, 1, 1, 1) }, 2, 1, 1);
+
+        var (isComplete, message) = data.Describe(3, 4, new Dictionary<string, int> { ["Specified Return Airflow"] = 2 });
+
+        Assert.False(isComplete);
+        Assert.Contains("Not linked to Revit: 2 HVAKR spaces.", message);
+        Assert.Contains("No MEP space in this model for 4 linked spaces.", message);
+        Assert.Contains("No calculated results yet for 1 space.", message);
+        Assert.Contains("Revit didn't accept Specified Return Airflow on 2 spaces.", message);
+        Assert.Contains("HVAKR reported 1 calculation error.", message);
+    }
+
+    [Fact]
+    public void A_project_without_linked_spaces_says_to_send_the_model_first()
+    {
+        var data = new SpaceImportData(new Dictionary<string, SpaceResults>(), 5, 0, 0);
+
+        var (isComplete, message) = data.Describe(0, 0, NoRejections);
+
+        Assert.False(isComplete);
+        Assert.StartsWith("Nothing was imported.", message);
+        Assert.Contains("Send this model to HVAKR first.", message);
+    }
+
+    private sealed class FakeApi(string project, string calculations) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!.PathAndQuery);
+            var body = request.RequestUri.AbsolutePath.EndsWith("/calculations") ? calculations : project;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+        }
+    }
+}
