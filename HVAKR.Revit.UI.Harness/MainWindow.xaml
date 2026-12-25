@@ -11,7 +11,9 @@
             <CheckBox x:Name="DarkThemeToggle" Content="Dark theme" VerticalAlignment="Center"
                       Checked="DarkThemeToggle_Changed" Unchecked="DarkThemeToggle_Changed"/>
             <Button Content="Sample preview" Margin="12,0,0,0" Padding="8,4" Click="SamplePreviewButton_Click"/>
-            <Button Content="Sample import" Margin="8,0,0,0" Padding="8,4" Click="SampleImportButton_Click"/>
+            <Button Content="Sample links" Margin="0,4,0,0" Padding="8,4" Click="SampleLinksButton_Click"/>
+            <Button Content="Missing link" Margin="12,4,0,0" Padding="8,4" Click="MissingLinkButton_Click"/>
+            <Button Content="Sample import" Margin="0,4,0,0" Padding="8,4" Click="SampleImportButton_Click"/>
         </WrapPanel>
         <Grid x:Name="RootGrid" />
     </DockPanel>

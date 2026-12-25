@@ -12,10 +12,17 @@ namespace HVAKR.Revit.UI;
 public class ImportHandler : IExternalEventHandler
 {
     public SpaceImportData? Data { get; set; }
+    public Document? ExpectedDocument { get; set; }
 
     public event Action<ExportResult>? Completed;
 
-    public void Execute(UIApplication app) => Completed?.Invoke(Import(app));
+    public void Execute(UIApplication app)
+    {
+        var result = Import(app);
+        Data = null;
+        ExpectedDocument = null;
+        Completed?.Invoke(result);
+    }
 
     public string GetName() => "HVAKR Import Handler";
 
@@ -27,6 +34,8 @@ public class ImportHandler : IExternalEventHandler
                 return new(ExportStatus.Warning, "Open a Revit model before importing.");
             if (Data is not { } data)
                 return new(ExportStatus.Warning, "Nothing to import.");
+            if (!Equals(document, ExpectedDocument))
+                return new(ExportStatus.Warning, "The active Revit model changed. Try again in the intended model.");
 
             var spaces = new FilteredElementCollector(document)
                 .OfCategory(BuiltInCategory.OST_MEPSpaces)

@@ -478,17 +478,35 @@
                     <Border x:Name="DetailsPanel" Style="{StaticResource Section}" Margin="12,0,12,12">
                         <StackPanel>
                             <Border Style="{StaticResource SectionHeader}">
-                                <TextBlock Text="Project" Style="{StaticResource SectionTitle}"/>
+                                <DockPanel>
+                                    <Border x:Name="LinkedTag" DockPanel.Dock="Right" Style="{StaticResource SuccessTag}"
+                                            Margin="8,0,0,0" Visibility="Collapsed">
+                                        <TextBlock Text="Linked" VerticalAlignment="Center"/>
+                                    </Border>
+                                    <TextBlock Text="Project" Style="{StaticResource SectionTitle}"/>
+                                </DockPanel>
                             </Border>
                             <StackPanel Margin="16">
                                 <TextBlock Text="HVAKR project" Style="{StaticResource FieldLabel}"/>
-                                <ComboBox x:Name="ProjectPicker" SelectionChanged="ProjectPicker_SelectionChanged">
+                                <ComboBox x:Name="ProjectPicker" SelectedValuePath="Id" SelectionChanged="ProjectPicker_SelectionChanged">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
+                                <TextBlock x:Name="MissingProjectLinkText"
+                                           Text="This model is linked to a project not in your account."
+                                           TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
+                                           Foreground="{DynamicResource MutedTextBrush}"/>
+                                <WrapPanel x:Name="ProjectLinkActions" Margin="0,4,0,0" Visibility="Collapsed">
+                                    <Button x:Name="LinkProjectButton" Content="Link to model" Click="LinkProjectButton_Click"
+                                            Style="{StaticResource MinimalButton}" MinHeight="24" Padding="8,2" FontSize="12"/>
+                                    <Button x:Name="UnlinkProjectButton" Content="Unlink" Click="UnlinkProjectButton_Click"
+                                            Style="{StaticResource MinimalButton}" MinHeight="24" Padding="8,2" FontSize="12"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="ProjectLinkError" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"
+                                           AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource CalloutDangerText}"/>
                                 <TextBlock x:Name="NoProjectsText" Text="You have no HVAKR projects yet. Create one from this model."
                                            TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"
                                            Foreground="{DynamicResource MutedTextBrush}"/>

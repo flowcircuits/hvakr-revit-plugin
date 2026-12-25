@@ -1,6 +1,10 @@
 using System.Reflection;
 using System.Windows.Media.Imaging;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Events;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Events;
+using HVAKR.Api;
 using HVAKR.Revit.UI;
 
 namespace HVAKR.Revit;
@@ -16,6 +20,9 @@ public class App : IExternalApplication
 
     // F1 on the ribbon button opens this page. PackageContents.xml OnlineDocumentation uses the same URL.
     private const string HelpUrl = "https://docs.hvakr.com/api/revit-plugin/";
+
+    private MainPane? _pane;
+    private Document? _activeDocument;
 
     public Result OnStartup(UIControlledApplication application)
     {
@@ -33,6 +40,7 @@ public class App : IExternalApplication
         button.SetContextualHelp(new ContextualHelp(ContextualHelpType.Url, HelpUrl));
 
         var pane = new MainPane();
+        _pane = pane;
         pane.ApplyTheme(UIThemeManager.CurrentTheme == UITheme.Dark);
         application.ThemeChanged += (_, _) => pane.ApplyTheme(UIThemeManager.CurrentTheme == UITheme.Dark);
 
@@ -41,10 +49,69 @@ public class App : IExternalApplication
             "HVAKR",
             new PaneProvider(pane));
 
+        application.ViewActivated += OnViewActivated;
+        application.ControlledApplication.DocumentOpened += OnDocumentOpened;
+        application.ControlledApplication.DocumentClosed += OnDocumentClosed;
+        application.ControlledApplication.DocumentChanged += OnDocumentChanged;
+
         return Result.Succeeded;
     }
 
-    public Result OnShutdown(UIControlledApplication application) => Result.Succeeded;
+    public Result OnShutdown(UIControlledApplication application)
+    {
+        application.ViewActivated -= OnViewActivated;
+        application.ControlledApplication.DocumentOpened -= OnDocumentOpened;
+        application.ControlledApplication.DocumentClosed -= OnDocumentClosed;
+        application.ControlledApplication.DocumentChanged -= OnDocumentChanged;
+        _activeDocument = null;
+        _pane = null;
+        return Result.Succeeded;
+    }
+
+    private void OnViewActivated(object? sender, ViewActivatedEventArgs e)
+    {
+        var document = e.CurrentActiveView?.Document;
+        // Retain the same wrapper as a pane token while views change within this document.
+        if (!Equals(_activeDocument, document)) _activeDocument = document;
+        RefreshDocumentLink();
+    }
+
+    private void OnDocumentOpened(object? sender, DocumentOpenedEventArgs e)
+    {
+        if (Equals(e.Document, _activeDocument)) RefreshDocumentLink();
+    }
+
+    private void OnDocumentClosed(object? sender, DocumentClosedEventArgs e)
+    {
+        if (_activeDocument is not { IsValidObject: false }) return;
+        _activeDocument = null;
+        RefreshDocumentLink();
+    }
+
+    private void OnDocumentChanged(object? sender, DocumentChangedEventArgs e)
+    {
+        if (Equals(e.GetDocument(), _activeDocument)) RefreshDocumentLink();
+    }
+
+    private void RefreshDocumentLink()
+    {
+        var document = _activeDocument;
+        var hasModel = document is { IsValidObject: true, IsFamilyDocument: false };
+        string? projectId = null;
+        if (hasModel)
+        {
+            try
+            {
+                projectId = DocumentProjectLink.Read(document);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError("Couldn't read the Revit model's HVAKR project link", ex);
+            }
+        }
+
+        _pane?.SetDocumentLink(projectId, hasModel, document);
+    }
 
     private sealed class PaneProvider(MainPane pane) : IDockablePaneProvider
     {

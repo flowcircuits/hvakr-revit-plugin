@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repo is the **HVAKR Revit Plugin** — a .NET 8 and .NET 10 / WPF plugin that connects Autodesk Revit to the HVAKR cloud platform (`https://api.hvakr.com/v0`). It lets mechanical engineers send spaces, boundaries, and building data from Revit to HVAKR to create or update a project, so they can run load calcs and design equipment without re-keying the model. The only change it makes to the Revit model is the HVAKR import, which writes calculated loads and airflows into the design parameters of MEP spaces (`ImportHandler`).
+This repo is the **HVAKR Revit Plugin** — a .NET 8 and .NET 10 / WPF plugin that connects Autodesk Revit to the HVAKR cloud platform (`https://api.hvakr.com/v0`). It lets mechanical engineers send spaces, boundaries, and building data from Revit to HVAKR to create or update a project, so they can run load calcs and design equipment without re-keying the model. It changes the Revit model only to save the HVAKR project link (`DocumentProjectLink`) and to import calculated loads and airflows into the design parameters of MEP spaces (`ImportHandler`).
 
 This file documents the conventions and architecture for anyone (human or AI) working in the codebase.
 

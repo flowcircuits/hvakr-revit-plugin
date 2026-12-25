@@ -24,6 +24,18 @@ public partial class MainWindow : System.Windows.Window
         _pane.ShowImportResult(new ExportResult(ExportStatus.Warning, message));
     }
 
+    private void SampleLinksButton_Click(object sender, RoutedEventArgs e)
+    {
+        _pane.SetDocumentLink("oak", hasActiveDocument: true);
+        _pane.ShowSampleProjects();
+    }
+
+    private void MissingLinkButton_Click(object sender, RoutedEventArgs e)
+    {
+        _pane.SetDocumentLink("unavailable-project", hasActiveDocument: true);
+        _pane.ShowSampleProjects();
+    }
+
     private void SamplePreviewButton_Click(object sender, RoutedEventArgs e)
     {
         var preview = new RevitSyncResponse
