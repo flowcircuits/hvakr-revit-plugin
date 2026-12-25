@@ -159,7 +159,6 @@
                     <Trigger Property="IsEnabled" Value="False">
                         <Setter Property="Background" Value="{DynamicResource PrimaryButtonDisabledBackground}"/>
                         <Setter Property="BorderBrush" Value="Transparent"/>
-                        <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonDisabledText}"/>
                     </Trigger>
                 </Style.Triggers>
             </Style>

@@ -9,12 +9,11 @@
     <SolidColorBrush x:Key="FocusRingBrush" Color="#C08ABBFF"/>
 
     <SolidColorBrush x:Key="BrandBackground" Color="#FD491A"/>
-    <SolidColorBrush x:Key="BrandText" Color="#111418"/>
+    <SolidColorBrush x:Key="BrandText" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="PrimaryButtonBorder" Color="#33111418"/>
     <SolidColorBrush x:Key="PrimaryButtonHoverBorder" Color="#33111418"/>
     <SolidColorBrush x:Key="PrimaryButtonPressedBorder" Color="#66111418"/>
     <SolidColorBrush x:Key="PrimaryButtonDisabledBackground" Color="#80FD491A"/>
-    <SolidColorBrush x:Key="PrimaryButtonDisabledText" Color="#F6F7F9"/>
 
     <SolidColorBrush x:Key="ButtonBackground" Color="#2F343C"/>
     <SolidColorBrush x:Key="ButtonHoverBackground" Color="#383E47"/>
