@@ -4,7 +4,6 @@ using Autodesk.Revit.DB.Mechanical;
 using Autodesk.Revit.UI;
 using HVAKR.Api;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace HVAKR.Revit.UI;
@@ -16,7 +15,8 @@ public enum ExportStatus
     Error,
 }
 
-public sealed record ExportResult(ExportStatus Status, string Message, string? CreatedProjectId = null);
+public sealed record ExportResult(
+    ExportStatus Status, string Message, string? CreatedProjectId = null, PendingUpdate? Preview = null);
 
 /// <summary>
 /// Extracts MEP spaces (or, when the model has none, rooms or linked spaces and rooms) from the
@@ -28,8 +28,11 @@ public sealed record ExportResult(ExportStatus Status, string Message, string? C
 /// </summary>
 public class ExportHandler : IExternalEventHandler
 {
+    private readonly CreateIdempotencyTracker _createIdempotency = new();
+
     public Client? ApiClient { get; set; }
     public string? SelectedProjectId { get; set; }
+    public string? SelectedProjectName { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
 
     public event Action<ExportResult>? Completed;
@@ -55,22 +58,32 @@ public class ExportHandler : IExternalEventHandler
             if (Direction == SyncDirection.Update && string.IsNullOrWhiteSpace(selectedProjectId))
                 return new(ExportStatus.Warning, "No selected project to update.");
 
-            var (payloadJson, spatialSource) = BuildPayloadJson(uiDocument.Document);
+            var document = uiDocument.Document;
+            var (payloadJson, spatialSource) = BuildPayloadJson(document);
             var exported = spatialSource.Elements.Count == 0
-                ? "No placed MEP spaces or rooms were found in this model or its loaded links, so only the project information was exported."
-                : $"Exported {spatialSource.Elements.Count} {spatialSource.Description}.";
+                ? "No placed MEP spaces or rooms were found in this model or its loaded links."
+                : $"Found {spatialSource.Elements.Count} {spatialSource.Description}.";
 
             // We're already on Revit's API thread here. Execute is synchronous, so sync-over-async
             // is unavoidable — but it's contained to this one call site. Don't propagate the pattern.
             switch (Direction)
             {
                 case SyncDirection.Create:
-                    var created = client.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
-                    return new(ExportStatus.Success, $"Created a new HVAKR project from the Revit model. {exported}", ReadProjectId(created));
+                    var documentKey = string.IsNullOrWhiteSpace(document.PathName)
+                        ? $"session:{document.GetHashCode()}"
+                        : document.PathName;
+                    var idempotencyKey = _createIdempotency.GetOrCreateKey(documentKey, payloadJson);
+                    var created = client.CreateProjectFromRevitAsync(payloadJson, idempotencyKey).GetAwaiter().GetResult();
+                    _createIdempotency.MarkSucceeded(documentKey);
+                    var skipped = created.SkippedRevitSpaces.Count;
+                    var skippedSummary = skipped > 0 ? $" Skipped Revit spaces: {skipped}." : string.Empty;
+                    return new(ExportStatus.Success, $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}",
+                        string.IsNullOrWhiteSpace(created.Id) ? null : created.Id);
 
-                case SyncDirection.Update:
-                    client.UpdateProjectFromRevitAsync(selectedProjectId!, payloadJson).GetAwaiter().GetResult();
-                    return new(ExportStatus.Success, $"Updated the selected HVAKR project from the Revit model. {exported}");
+                case SyncDirection.Update when selectedProjectId is { } projectId:
+                    var preview = client.PreviewUpdateProjectFromRevitAsync(projectId, payloadJson).GetAwaiter().GetResult();
+                    return new(ExportStatus.Success, exported, Preview: new PendingUpdate(
+                        projectId, SelectedProjectName ?? projectId, payloadJson, spatialSource.Elements.Count, exported, preview));
 
                 default:
                     throw new InvalidOperationException($"Unhandled SyncDirection: {Direction}");
@@ -84,20 +97,6 @@ public class ExportHandler : IExternalEventHandler
     }
 
     public string GetName() => "HVAKR Export Handler";
-
-    // The API answers { id, changes }. The project already exists, so an unreadable answer only means
-    // the pane refreshes its list without selecting the new project.
-    private static string? ReadProjectId(string responseJson)
-    {
-        try
-        {
-            return JObject.Parse(responseJson).Value<string>("id");
-        }
-        catch (JsonReaderException)
-        {
-            return null;
-        }
-    }
 
     private static (string Json, SpatialSource Source) BuildPayloadJson(Document document)
     {

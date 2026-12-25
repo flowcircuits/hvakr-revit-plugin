@@ -1,8 +1,9 @@
 using System.Windows;
+using HVAKR.Api.Models;
 
 namespace HVAKR.Revit.UI.Harness;
 
-public partial class MainWindow : Window
+public partial class MainWindow : System.Windows.Window
 {
     private readonly MainPane _pane = MainPane.CreateForHarness();
 
@@ -14,4 +15,32 @@ public partial class MainWindow : Window
 
     private void DarkThemeToggle_Changed(object sender, RoutedEventArgs e) =>
         _pane.ApplyTheme(DarkThemeToggle.IsChecked == true);
+
+    private void SamplePreviewButton_Click(object sender, RoutedEventArgs e)
+    {
+        var preview = new RevitSyncResponse
+        {
+            Id = "sample-project",
+            Changes = new RevitSyncChanges
+            {
+                Spaces = new RevitSpaceChanges
+                {
+                    Created = [new() { After = new() { Number = "204", Name = "Conference room" } }],
+                    Updated = [new() { Id = "office", Before = new() { Area = 120 }, After = new() { Area = 140 } }],
+                    Deleted =
+                    [
+                        new() { Id = "storage", Before = new() { Number = "108", Name = "Storage" } },
+                        new() { Id = "break", Before = new() { Number = "109", Name = "Break room" } },
+                    ],
+                },
+                Levels = new RevitLevelChanges
+                {
+                    Updated = [new() { Level = 1, Before = new() { Name = "Level 1" }, After = new() { Name = "Ground Floor" } }],
+                },
+            },
+            SkippedRevitSpaces = [new() { UniqueId = "janitor", Number = "110", Name = "Janitor", Reason = "TOO_FEW_BOUNDARY_SEGMENTS" }],
+        };
+        _pane.ShowUpdatePreview(new PendingUpdate(
+            preview.Id, "Sample project · Linden Office", "{}", 24, "Found 24 MEP spaces in the Revit model.", preview));
+    }
 }

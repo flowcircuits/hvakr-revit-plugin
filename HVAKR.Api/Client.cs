@@ -75,33 +75,48 @@ public sealed class Client(HttpClient httpClient, string apiKey)
         return JsonConvert.DeserializeObject<ProjectDetails>(content);
     }
 
-    public Task<string> CreateProjectFromRevitAsync(string revitPayloadJson) =>
-        SendRevitPayloadAsync(HttpMethod.Post, "/revit/v0/projects", revitPayloadJson);
+    public Task<RevitCreateResponse> CreateProjectFromRevitAsync(string revitPayloadJson, string? idempotencyKey = null) =>
+        SendRevitPayloadAsync<RevitCreateResponse>(HttpMethod.Post, "/revit/v0/projects", revitPayloadJson,
+            string.IsNullOrWhiteSpace(idempotencyKey) ? Guid.NewGuid().ToString("D") : idempotencyKey);
 
-    public Task<string> UpdateProjectFromRevitAsync(string projectId, string revitPayloadJson)
+    public Task<RevitSyncResponse> PreviewUpdateProjectFromRevitAsync(string projectId, string revitPayloadJson) =>
+        SyncProjectFromRevitAsync(projectId, revitPayloadJson, commit: false);
+
+    public Task<RevitSyncResponse> UpdateProjectFromRevitAsync(string projectId, string revitPayloadJson) =>
+        SyncProjectFromRevitAsync(projectId, revitPayloadJson, commit: true);
+
+    private Task<RevitSyncResponse> SyncProjectFromRevitAsync(string projectId, string revitPayloadJson, bool commit)
     {
         if (string.IsNullOrWhiteSpace(projectId))
             throw new ArgumentException("Project ID is required.", nameof(projectId));
 
-        // Without commit=true the API only previews the sync and writes nothing.
-        return SendRevitPayloadAsync(new HttpMethod("PATCH"), $"/revit/v0/projects/{projectId}?commit=true", revitPayloadJson);
+        return SendRevitPayloadAsync<RevitSyncResponse>(HttpMethod.Patch,
+            $"/revit/v0/projects/{Uri.EscapeDataString(projectId)}?commit={(commit ? "true" : "false")}", revitPayloadJson);
     }
 
-    private async Task<string> SendRevitPayloadAsync(HttpMethod method, string path, string payloadJson)
+    private async Task<T> SendRevitPayloadAsync<T>(HttpMethod method, string path, string payloadJson, string? idempotencyKey = null)
+        where T : class
     {
         if (string.IsNullOrWhiteSpace(payloadJson))
             throw new ArgumentException("Payload is required.", nameof(payloadJson));
 
-        using var response = await SendAsync(method, path, new StringContent(payloadJson, Encoding.UTF8, "application/json"))
+        using var response = await SendAsync(method, path, new StringContent(payloadJson, Encoding.UTF8, "application/json"), idempotencyKey)
             .ConfigureAwait(false);
-        return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return JsonConvert.DeserializeObject<T>(content)
+            ?? throw new JsonSerializationException("The Revit API response was empty.");
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? content = null)
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? content = null, string? idempotencyKey = null)
     {
         using var request = new HttpRequestMessage(method, ApiRoot + path);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _apiKey);
+        if (!string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
+        }
+
         if (content is not null)
         {
             request.Content = content;

@@ -1,3 +1,4 @@
+using Newtonsoft.Json;
 using Xunit;
 using Xunit.Sdk;
 
@@ -163,15 +164,31 @@ public class ClientTests
     [Fact]
     public async Task Revit_writes_use_the_versioned_ingestion_namespace()
     {
-        var handler = new StubHttpMessageHandler("""{"id":"created"}""", """{"id":"project-a"}""");
+        var handler = new StubHttpMessageHandler(
+            """{"id":"created","skippedRevitSpaces":[{"uniqueId":"room-1","name":"Lobby","number":"101","reason":"TOO_FEW_BOUNDARY_SEGMENTS"}]}""",
+            """
+            {
+              "id":"project-a",
+              "changes":{
+                "spaces":{"created":[],"updated":[],"deleted":[]},
+                "levels":{"created":[],"updated":[],"deleted":[]}
+              },
+              "skippedRevitSpaces":[]
+            }
+            """);
         using var http = new HttpClient(handler);
         var client = new Client(http, "test-token");
 
-        var created = await client.CreateProjectFromRevitAsync("{}");
-        await client.UpdateProjectFromRevitAsync("project-a", "{}");
+        var created = await client.CreateProjectFromRevitAsync("{}", "create-retry-key");
+        var updated = await client.UpdateProjectFromRevitAsync("project-a", "{}");
 
-        // The pane reads the new project's id from this body to select it after a create.
-        Assert.Equal("""{"id":"created"}""", created);
+        Assert.Equal("created", created.Id);
+        var skipped = Assert.Single(created.SkippedRevitSpaces);
+        Assert.Equal("room-1", skipped.UniqueId);
+        Assert.Equal("TOO_FEW_BOUNDARY_SEGMENTS", skipped.Reason);
+        Assert.Equal("project-a", updated.Id);
+        Assert.False(updated.HasChanges);
+        Assert.False(updated.DeletesSpaces);
 
         Assert.Collection(
             handler.Requests,
@@ -179,12 +196,86 @@ public class ClientTests
             {
                 Assert.Equal(HttpMethod.Post, request.Method);
                 Assert.Equal("https://api.hvakr.com/revit/v0/projects", request.RequestUri!.ToString());
+                Assert.Equal("create-retry-key", Assert.Single(request.Headers.GetValues("Idempotency-Key")));
             },
             request =>
             {
                 Assert.Equal(HttpMethod.Patch, request.Method);
                 Assert.Equal("https://api.hvakr.com/revit/v0/projects/project-a?commit=true", request.RequestUri!.ToString());
             });
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task Revit_create_generates_a_key_when_none_is_provided(string? key)
+    {
+        var handler = new StubHttpMessageHandler("""{"id":"created","skippedRevitSpaces":[]}""");
+        using var http = new HttpClient(handler);
+        var client = new Client(http, "test-token");
+
+        var response = key is null
+            ? await client.CreateProjectFromRevitAsync("{}")
+            : await client.CreateProjectFromRevitAsync("{}", key);
+
+        Assert.Empty(response.SkippedRevitSpaces);
+        var request = Assert.Single(handler.Requests);
+        Assert.True(Guid.TryParseExact(Assert.Single(request.Headers.GetValues("Idempotency-Key")), "D", out _));
+    }
+
+    [Fact]
+    public async Task Revit_preview_returns_the_diffs_without_committing()
+    {
+        var handler = new StubHttpMessageHandler(
+            """
+            {
+              "id":"project-a",
+              "changes":{
+                "spaces":{
+                  "created":[{"after":{"name":"Open Office","number":"201","level":2,"area":300}}],
+                  "updated":[{"id":"space-1","before":{"area":120},"after":{"area":150}}],
+                  "deleted":[{"id":"space-2","before":{"name":"Storage","number":"110","level":1,"area":80}}]
+                },
+                "levels":{
+                  "created":[{"level":2,"after":{"name":"Second Floor","siteRelativeElevation":144}}],
+                  "updated":[{"level":1,"before":{"name":"Entry"},"after":{"name":"Lobby"}}],
+                  "deleted":[{"level":-1,"before":{"name":"Basement","siteRelativeElevation":-120}}]
+                }
+              },
+              "skippedRevitSpaces":[{"uniqueId":"room-1","name":"Lobby","number":"101","reason":"TOO_FEW_BOUNDARY_SEGMENTS"}]
+            }
+            """);
+        using var http = new HttpClient(handler);
+        var client = new Client(http, "test-token");
+
+        var preview = await client.PreviewUpdateProjectFromRevitAsync("project-a", """{"revitSpaces":[]}""");
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Patch, request.Method);
+        Assert.Equal("https://api.hvakr.com/revit/v0/projects/project-a?commit=false", request.RequestUri!.ToString());
+        Assert.Equal("""{"revitSpaces":[]}""", await request.Content!.ReadAsStringAsync());
+        Assert.Equal("project-a", preview.Id);
+        Assert.True(preview.HasChanges);
+        Assert.True(preview.DeletesSpaces);
+        Assert.Equal("Open Office", Assert.Single(preview.Changes.Spaces.Created).After.Name);
+        Assert.Equal(150d, Assert.Single(preview.Changes.Spaces.Updated).After.Area);
+        Assert.Equal("110", Assert.Single(preview.Changes.Spaces.Deleted).Before.Number);
+        Assert.Equal(144d, Assert.Single(preview.Changes.Levels.Created).After.SiteRelativeElevation);
+        Assert.Equal("Entry", Assert.Single(preview.Changes.Levels.Updated).Before.Name);
+        Assert.Equal(-1, Assert.Single(preview.Changes.Levels.Deleted).Level);
+        Assert.Equal("Lobby", Assert.Single(preview.SkippedRevitSpaces).Name);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"id":"project-a","changes":{"spaces":{"created":[],"updated":[]},"levels":{"created":[],"updated":[],"deleted":[]}},"skippedRevitSpaces":[]}""")]
+    public async Task Revit_preview_rejects_a_missing_diff(string responseBody)
+    {
+        var handler = new StubHttpMessageHandler(responseBody);
+        using var http = new HttpClient(handler);
+        var client = new Client(http, "test-token");
+
+        await Assert.ThrowsAsync<JsonSerializationException>(() => client.PreviewUpdateProjectFromRevitAsync("project-a", "{}"));
     }
 
     [Fact]
@@ -216,15 +307,26 @@ public class ClientTests
 
         public List<HttpRequestMessage> Requests { get; } = [];
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            Requests.Add(new HttpRequestMessage(request.Method, request.RequestUri));
-            return Task.FromResult(new HttpResponseMessage(statusCode)
+            var captured = new HttpRequestMessage(request.Method, request.RequestUri);
+            foreach (var header in request.Headers)
+            {
+                captured.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            }
+
+            if (request.Content is { } content)
+            {
+                captured.Content = new StringContent(await content.ReadAsStringAsync(cancellationToken));
+            }
+
+            Requests.Add(captured);
+            return new HttpResponseMessage(statusCode)
             {
                 Content = new StringContent(_responseBodies.Dequeue()),
-            });
+            };
         }
 
         protected override void Dispose(bool disposing)

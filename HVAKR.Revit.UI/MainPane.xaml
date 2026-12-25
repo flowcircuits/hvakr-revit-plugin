@@ -497,7 +497,7 @@
                                     <TextBlock x:Name="AddressLabel" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
                                 </StackPanel>
 
-                                <Button x:Name="ExportButton" Content="Export to selected project" Tag="{StaticResource IconExport}"
+                                <Button x:Name="ExportButton" Content="Preview update" Tag="{StaticResource IconExport}"
                                         Style="{StaticResource PrimaryButton}" Margin="0,16,0,0"
                                         Click="ExportButton_Click"/>
                                 <Button x:Name="CreateProjectButton" Content="Create new HVAKR project" Tag="{StaticResource IconPlus}"
@@ -520,6 +520,45 @@
                                                 Click="DismissExportCalloutButton_Click"/>
                                     </Grid>
                                 </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="UpdatePreviewPanel" Style="{StaticResource Section}" Margin="12,0,12,12" Visibility="Collapsed">
+                        <StackPanel>
+                            <Border Style="{StaticResource SectionHeader}">
+                                <TextBlock Text="Confirm update" Style="{StaticResource SectionTitle}"/>
+                            </Border>
+                            <StackPanel Margin="16">
+                                <TextBlock x:Name="PreviewProjectName" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="PreviewSummaryText" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Foreground="{DynamicResource MutedTextBrush}"/>
+                                <Border x:Name="PreviewDeleteCallout" Background="{DynamicResource CalloutDangerBackground}"
+                                        CornerRadius="4" Padding="10,8" Margin="0,8,0,0" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock x:Name="PreviewDeleteTitle" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource CalloutDangerText}"/>
+                                        <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto">
+                                            <TextBlock x:Name="PreviewDeleteList" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource CalloutDangerText}"/>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock x:Name="PreviewSkippedText" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                           Foreground="{DynamicResource MutedTextBrush}" Visibility="Collapsed"/>
+                                <Button x:Name="ApplyUpdateButton" Margin="0,12,0,0" Click="ApplyUpdateButton_Click">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Visibility, ElementName=PreviewDeleteCallout}" Value="Visible">
+                                                    <Setter Property="Background" Value="{DynamicResource DangerButtonBackground}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource DangerButtonBorder}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button x:Name="CancelPreviewButton" Style="{StaticResource DefaultButton}" Content="Cancel"
+                                        Margin="0,8,0,0" Click="CancelPreviewButton_Click"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

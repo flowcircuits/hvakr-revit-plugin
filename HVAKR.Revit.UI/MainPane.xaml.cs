@@ -25,6 +25,8 @@ public partial class MainPane : UserControl
     private Client? _apiClient;
     private Dictionary<string, ProjectSummary> _projectsById = new();
     private ProjectSummary? _selectedProject;
+    private PendingUpdate? _pendingUpdate;
+    private bool _applyingUpdate;
     private bool _isLoggedIn;
     private (Client Client, SyncDirection Direction)? _pendingExport;
 
@@ -258,8 +260,10 @@ public partial class MainPane : UserControl
 
     private void Logout()
     {
+        ClearUpdatePreview();
         _isLoggedIn = false;
         _apiClient = null;
+        if (_exportBridge is not null) _exportBridge.ApiClient = null;
         _selectedProject = null;
         _projectsById = new Dictionary<string, ProjectSummary>();
         _httpClient?.Dispose();
@@ -270,7 +274,7 @@ public partial class MainPane : UserControl
 
     private void ProjectPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (ProjectPicker.SelectedItem is not ProjectListItem) return;
+        ClearUpdatePreview();
         ShowSelectedProject();
     }
 
@@ -287,19 +291,112 @@ public partial class MainPane : UserControl
     {
         ExportButton.IsEnabled = _pendingExport is null && _selectedProject is not null;
         CreateProjectButton.IsEnabled = _pendingExport is null;
-        ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Exporting…" : "Export to selected project";
+        ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Preparing preview…" : "Preview update";
         CreateProjectButton.Content = _pendingExport?.Direction == SyncDirection.Create ? "Creating…" : "Create new HVAKR project";
     }
 
     private void ExportButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedProject is null)
+        if (_selectedProject is not { } project || ProjectPicker.SelectedItem is not ProjectListItem item)
         {
             ShowExportCallout("Warning", "Please select a project first.");
             return;
         }
 
-        StartExport(SyncDirection.Update, _selectedProject.Id);
+        StartExport(SyncDirection.Update, project.Id, item.Name);
+    }
+
+    public void ShowUpdatePreview(PendingUpdate pending)
+    {
+        _pendingUpdate = pending;
+        var preview = pending.Preview;
+        var spaces = preview.Changes.Spaces;
+        var levels = preview.Changes.Levels;
+        PreviewProjectName.Text = pending.ProjectName;
+        var spaceSummary = $"Spaces: {spaces.Created.Count} added, {spaces.Updated.Count} updated, {spaces.Deleted.Count} deleted.";
+        var levelSummary = levels.Created.Count + levels.Updated.Count + levels.Deleted.Count > 0
+            ? $"\nLevels: {levels.Created.Count} added, {levels.Updated.Count} updated, {levels.Deleted.Count} deleted."
+            : string.Empty;
+        PreviewSummaryText.Text = $"{pending.ExportedSummary}\n" +
+            (preview.HasChanges ? spaceSummary + levelSummary : "No space or level changes.") +
+            "\nProject information can also be updated.";
+
+        PreviewDeleteCallout.Visibility = preview.DeletesSpaces ? Visibility.Visible : Visibility.Collapsed;
+        PreviewDeleteTitle.Text = pending.ExportedSpaceCount == 0
+            ? "Empty export: these spaces will be deleted from HVAKR"
+            : "These spaces will be deleted from HVAKR";
+        PreviewDeleteList.Text = string.Join("\n", spaces.Deleted.Select(DisplayDeletedSpace));
+
+        var skippedCount = preview.SkippedRevitSpaces.Count;
+        PreviewSkippedText.Visibility = skippedCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PreviewSkippedText.Text = $"Skipped Revit spaces: {skippedCount}. They will not be synced or deleted.";
+        ApplyUpdateButton.Content = preview.DeletesSpaces ? "Apply update and delete spaces" : "Apply update";
+
+        if (_exportBridge is null)
+        {
+            LoginView.Visibility = Visibility.Collapsed;
+            MainView.Visibility = Visibility.Visible;
+            DetailsPanel.Visibility = Visibility.Collapsed;
+        }
+
+        UpdatePreviewPanel.Visibility = Visibility.Visible;
+        Dispatcher.InvokeAsync(() => UpdatePreviewPanel.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
+    private static string DisplayDeletedSpace(RevitDeletedSpace space) =>
+        $"• {RevitSyncFormatting.FormatSpaceLabel(space.Before.Number, space.Before.Name)}";
+
+    private async void ApplyUpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingUpdate is not { } pending || _applyingUpdate) return;
+
+        if (_exportBridge is null)
+        {
+            ClearUpdatePreview();
+            MessageBox.Show("Sample update confirmed. No data was sent to HVAKR.", "HVAKR",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_apiClient is not { } client || _selectedProject?.Id != pending.ProjectId) return;
+
+        _applyingUpdate = true;
+        MainView.IsEnabled = false;
+        AccountButton.IsEnabled = false;
+        try
+        {
+            var updated = await client.UpdateProjectFromRevitAsync(pending.ProjectId, pending.PayloadJson);
+            ClearUpdatePreview();
+            var skippedCount = updated.SkippedRevitSpaces.Count;
+            var skippedSummary = skippedCount > 0 ? $" Skipped Revit spaces: {skippedCount}." : string.Empty;
+            ShowExportCallout("Success", $"Updated {pending.ProjectName} from the Revit model.{skippedSummary}");
+        }
+        catch (Exception ex)
+        {
+            ClearUpdatePreview();
+            Logger.LogError("Revit → HVAKR update failed", ex);
+            ShowExportCallout("Danger", $"Could not confirm the update: {ex.Message}\nPreview the update again before retrying.");
+        }
+        finally
+        {
+            AccountButton.IsEnabled = true;
+            MainView.IsEnabled = true;
+            _applyingUpdate = false;
+        }
+    }
+
+    private void CancelPreviewButton_Click(object sender, RoutedEventArgs e) => ClearUpdatePreview();
+
+    private void ClearUpdatePreview()
+    {
+        if (_pendingUpdate is null) return;
+        _pendingUpdate = null;
+        UpdatePreviewPanel.Visibility = Visibility.Collapsed;
+        if (_exportBridge is null)
+        {
+            DetailsPanel.Visibility = Visibility.Visible;
+            UpdateLoggedInState();
+        }
     }
 
     private void CreateProjectButton_Click(object sender, RoutedEventArgs e)
@@ -307,7 +404,7 @@ public partial class MainPane : UserControl
         StartExport(SyncDirection.Create, selectedProjectId: null);
     }
 
-    private void StartExport(SyncDirection direction, string? selectedProjectId)
+    private void StartExport(SyncDirection direction, string? selectedProjectId, string? selectedProjectName = null)
     {
         if (_pendingExport is not null) return;
 
@@ -324,10 +421,12 @@ public partial class MainPane : UserControl
             return;
         }
 
+        ClearUpdatePreview();
         _pendingExport = (client, direction);
         UpdateExportButtons();
         _exportBridge.ApiClient = client;
         _exportBridge.SelectedProjectId = selectedProjectId;
+        _exportBridge.SelectedProjectName = selectedProjectName;
         _exportBridge.Direction = direction;
         try
         {
@@ -349,6 +448,13 @@ public partial class MainPane : UserControl
         _pendingExport = null;
         UpdateExportButtons();
         if (pending is not { } export || export.Client != _apiClient) return;
+
+        if (result.Preview is { } preview)
+        {
+            if (preview.ProjectId == _selectedProject?.Id && !_applyingUpdate)
+                ShowUpdatePreview(preview);
+            return;
+        }
 
         var intent = result.Status switch
         {
@@ -391,6 +497,7 @@ public partial class MainPane : UserControl
     {
         Client? ApiClient { get; set; }
         string? SelectedProjectId { get; set; }
+        string? SelectedProjectName { get; set; }
         SyncDirection Direction { get; set; }
         event Action<ExportResult>? Completed;
         bool Raise();
@@ -416,6 +523,12 @@ public partial class MainPane : UserControl
         {
             get => _handler.SelectedProjectId;
             set => _handler.SelectedProjectId = value;
+        }
+
+        public string? SelectedProjectName
+        {
+            get => _handler.SelectedProjectName;
+            set => _handler.SelectedProjectName = value;
         }
 
         public SyncDirection Direction
