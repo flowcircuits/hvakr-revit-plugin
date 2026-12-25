@@ -8,6 +8,16 @@ using Newtonsoft.Json.Serialization;
 
 namespace HVAKR.Revit.UI;
 
+public enum ExportStatus
+{
+    Success,
+    Warning,
+    Error,
+}
+
+public sealed record ExportResult(
+    ExportStatus Status, string Message, string? CreatedProjectId = null, PendingUpdate? Preview = null);
+
 /// <summary>
 /// Extracts MEP spaces (or, when the model has none, rooms or linked spaces and rooms) from the
 /// active Revit document and pushes them to HVAKR
@@ -25,23 +35,29 @@ public class ExportHandler : IExternalEventHandler
     public string? SelectedProjectName { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
 
-    /// <summary>Raised after a create succeeds, with the new project's ID, so the pane can list it.</summary>
-    public event Action<string?>? ProjectCreated;
-    public event Action<PendingUpdate>? UpdatePreviewReady;
+    public event Action<ExportResult>? Completed;
 
     public void Execute(UIApplication app)
     {
-        var uiDocument = app.ActiveUIDocument;
-        if (uiDocument is null) return;
+        var result = Export(app);
+        Completed?.Invoke(result);
+    }
 
-        if (ApiClient is null)
-        {
-            TaskDialog.Show("HVAKR", "API client is not initialized. Log in first.");
-            return;
-        }
-
+    private ExportResult Export(UIApplication app)
+    {
         try
         {
+            var uiDocument = app.ActiveUIDocument;
+            if (uiDocument is null)
+                return new(ExportStatus.Warning, "Open a Revit model before exporting.");
+
+            if (ApiClient is not { } client)
+                return new(ExportStatus.Warning, "Log in before exporting.");
+
+            var selectedProjectId = SelectedProjectId;
+            if (Direction == SyncDirection.Update && string.IsNullOrWhiteSpace(selectedProjectId))
+                return new(ExportStatus.Warning, "No selected project to update.");
+
             var document = uiDocument.Document;
             var (payloadJson, spatialSource) = BuildPayloadJson(document);
             var exported = spatialSource.Elements.Count == 0
@@ -57,23 +73,17 @@ public class ExportHandler : IExternalEventHandler
                         ? $"session:{document.GetHashCode()}"
                         : document.PathName;
                     var idempotencyKey = _createIdempotency.GetOrCreateKey(documentKey, payloadJson);
-                    var created = ApiClient.CreateProjectFromRevitAsync(payloadJson, idempotencyKey).GetAwaiter().GetResult();
+                    var created = client.CreateProjectFromRevitAsync(payloadJson, idempotencyKey).GetAwaiter().GetResult();
                     _createIdempotency.MarkSucceeded(documentKey);
                     var skipped = created.SkippedRevitSpaces.Count;
                     var skippedSummary = skipped > 0 ? $" Skipped Revit spaces: {skipped}." : string.Empty;
-                    TaskDialog.Show("HVAKR", $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}");
-                    ProjectCreated?.Invoke(string.IsNullOrWhiteSpace(created.Id) ? null : created.Id);
-                    break;
+                    return new(ExportStatus.Success, $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}",
+                        string.IsNullOrWhiteSpace(created.Id) ? null : created.Id);
 
-                case SyncDirection.Update when SelectedProjectId is { } projectId && !string.IsNullOrWhiteSpace(projectId):
-                    var preview = ApiClient.PreviewUpdateProjectFromRevitAsync(projectId, payloadJson).GetAwaiter().GetResult();
-                    UpdatePreviewReady?.Invoke(new PendingUpdate(
+                case SyncDirection.Update when selectedProjectId is { } projectId:
+                    var preview = client.PreviewUpdateProjectFromRevitAsync(projectId, payloadJson).GetAwaiter().GetResult();
+                    return new(ExportStatus.Success, exported, Preview: new PendingUpdate(
                         projectId, SelectedProjectName ?? projectId, payloadJson, spatialSource.Elements.Count, exported, preview));
-                    break;
-
-                case SyncDirection.Update:
-                    TaskDialog.Show("HVAKR", "No selected project to update.");
-                    break;
 
                 default:
                     throw new InvalidOperationException($"Unhandled SyncDirection: {Direction}");
@@ -82,7 +92,7 @@ public class ExportHandler : IExternalEventHandler
         catch (Exception ex)
         {
             Logger.LogError("Revit → HVAKR sync failed", ex);
-            TaskDialog.Show("HVAKR", $"Sync failed: {ex.Message}");
+            return new(ExportStatus.Error, $"Sync failed: {ex.Message}");
         }
     }
 

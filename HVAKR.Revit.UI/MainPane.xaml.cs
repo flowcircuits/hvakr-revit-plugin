@@ -2,11 +2,15 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using HVAKR.Api;
 using HVAKR.Api.Models;
 using ExternalEvent = Autodesk.Revit.UI.ExternalEvent;
+using ExternalEventRequest = Autodesk.Revit.UI.ExternalEventRequest;
 
 namespace HVAKR.Revit.UI;
 
@@ -24,6 +28,7 @@ public partial class MainPane : UserControl
     private PendingUpdate? _pendingUpdate;
     private bool _applyingUpdate;
     private bool _isLoggedIn;
+    private (Client Client, SyncDirection Direction)? _pendingExport;
 
     public MainPane() : this(new RevitExportBridge())
     {
@@ -35,18 +40,7 @@ public partial class MainPane : UserControl
         VersionText.Text = $"v{typeof(MainPane).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}";
         _exportBridge = exportBridge;
         if (exportBridge is not null)
-        {
-            exportBridge.ProjectCreated += projectId => Dispatcher.InvokeAsync(() => RefreshProjectsAsync(projectId));
-            exportBridge.UpdatePreviewReady += pending =>
-            {
-                var client = exportBridge.ApiClient;
-                Dispatcher.InvokeAsync(() =>
-                {
-                    if (_isLoggedIn && client == _apiClient && pending.ProjectId == _selectedProject?.Id && !_applyingUpdate)
-                        ShowUpdatePreview(pending);
-                });
-            };
-        }
+            exportBridge.Completed += result => Dispatcher.InvokeAsync(() => CompleteExportAsync(result));
         UpdateLoggedInState();
         Loaded += MainPane_Loaded;
     }
@@ -274,6 +268,7 @@ public partial class MainPane : UserControl
         _projectsById = new Dictionary<string, ProjectSummary>();
         _httpClient?.Dispose();
         _httpClient = null;
+        ClearExportCallout();
         UpdateLoggedInState();
     }
 
@@ -289,29 +284,26 @@ public partial class MainPane : UserControl
             ? project
             : null;
         AddressLabel.Text = _selectedProject?.Address ?? string.Empty;
-        ExportButton.IsEnabled = _selectedProject is not null;
+        UpdateExportButtons();
+    }
+
+    private void UpdateExportButtons()
+    {
+        ExportButton.IsEnabled = _pendingExport is null && _selectedProject is not null;
+        CreateProjectButton.IsEnabled = _pendingExport is null;
+        ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Preparing preview…" : "Preview update";
+        CreateProjectButton.Content = _pendingExport?.Direction == SyncDirection.Create ? "Creating…" : "Create new HVAKR project";
     }
 
     private void ExportButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedProject is not { } project || ProjectPicker.SelectedItem is not ProjectListItem item)
         {
-            MessageBox.Show("Please select a project first.", "HVAKR", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowExportCallout("Warning", "Please select a project first.");
             return;
         }
 
-        if (_exportBridge is null)
-        {
-            ShowExportRequiresRevitMessage();
-            return;
-        }
-
-        ClearUpdatePreview();
-        _exportBridge.ApiClient = _apiClient;
-        _exportBridge.SelectedProjectId = project.Id;
-        _exportBridge.SelectedProjectName = item.Name;
-        _exportBridge.Direction = SyncDirection.Update;
-        _exportBridge.Raise();
+        StartExport(SyncDirection.Update, project.Id, item.Name);
     }
 
     public void ShowUpdatePreview(PendingUpdate pending)
@@ -348,7 +340,7 @@ public partial class MainPane : UserControl
         }
 
         UpdatePreviewPanel.Visibility = Visibility.Visible;
-        UpdatePreviewPanel.BringIntoView();
+        Dispatcher.InvokeAsync(() => UpdatePreviewPanel.BringIntoView(), DispatcherPriority.Loaded);
     }
 
     private static string DisplayDeletedSpace(RevitDeletedSpace space) =>
@@ -377,15 +369,13 @@ public partial class MainPane : UserControl
             ClearUpdatePreview();
             var skippedCount = updated.SkippedRevitSpaces.Count;
             var skippedSummary = skippedCount > 0 ? $" Skipped Revit spaces: {skippedCount}." : string.Empty;
-            MessageBox.Show($"Updated {pending.ProjectName} from the Revit model.{skippedSummary}", "HVAKR",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowExportCallout("Success", $"Updated {pending.ProjectName} from the Revit model.{skippedSummary}");
         }
         catch (Exception ex)
         {
             ClearUpdatePreview();
             Logger.LogError("Revit → HVAKR update failed", ex);
-            MessageBox.Show($"Could not confirm the update: {ex.Message}\nPreview the update again before retrying.", "HVAKR",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowExportCallout("Danger", $"Could not confirm the update: {ex.Message}\nPreview the update again before retrying.");
         }
         finally
         {
@@ -411,9 +401,17 @@ public partial class MainPane : UserControl
 
     private void CreateProjectButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isLoggedIn)
+        StartExport(SyncDirection.Create, selectedProjectId: null);
+    }
+
+    private void StartExport(SyncDirection direction, string? selectedProjectId, string? selectedProjectName = null)
+    {
+        if (_pendingExport is not null) return;
+
+        ClearExportCallout();
+        if (_apiClient is not { } client || !_isLoggedIn)
         {
-            MessageBox.Show("Please log in first.", "HVAKR", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ShowExportCallout("Warning", "Please log in first.");
             return;
         }
 
@@ -424,21 +422,76 @@ public partial class MainPane : UserControl
         }
 
         ClearUpdatePreview();
-        _exportBridge.ApiClient = _apiClient;
-        _exportBridge.SelectedProjectId = null;
-        _exportBridge.SelectedProjectName = null;
-        _exportBridge.Direction = SyncDirection.Create;
-        _exportBridge.Raise();
+        _pendingExport = (client, direction);
+        UpdateExportButtons();
+        _exportBridge.ApiClient = client;
+        _exportBridge.SelectedProjectId = selectedProjectId;
+        _exportBridge.SelectedProjectName = selectedProjectName;
+        _exportBridge.Direction = direction;
+        try
+        {
+            if (_exportBridge.Raise()) return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to raise the Revit export event", ex);
+        }
+
+        _pendingExport = null;
+        UpdateExportButtons();
+        ShowExportCallout("Danger", "Revit couldn't start the export. Try again.");
     }
 
-    private static void ShowExportRequiresRevitMessage()
+    private async Task CompleteExportAsync(ExportResult result)
     {
-        MessageBox.Show(
-            "Export requires the HVAKR pane to be running inside Revit.",
-            "HVAKR",
-            MessageBoxButton.OK,
-            MessageBoxImage.Information);
+        var pending = _pendingExport;
+        _pendingExport = null;
+        UpdateExportButtons();
+        if (pending is not { } export || export.Client != _apiClient) return;
+
+        if (result.Preview is { } preview)
+        {
+            if (preview.ProjectId == _selectedProject?.Id && !_applyingUpdate)
+                ShowUpdatePreview(preview);
+            return;
+        }
+
+        var intent = result.Status switch
+        {
+            ExportStatus.Success => "Success",
+            ExportStatus.Warning => "Warning",
+            ExportStatus.Error => "Danger",
+            _ => throw new ArgumentOutOfRangeException(nameof(result), result.Status, null),
+        };
+        ShowExportCallout(intent, result.Message);
+        if (export.Direction == SyncDirection.Create && result.Status == ExportStatus.Success)
+            await RefreshProjectsAsync(result.CreatedProjectId);
     }
+
+    private void ShowExportRequiresRevitMessage() =>
+        ShowExportCallout("Info", "Export requires the HVAKR pane to be running inside Revit.");
+
+    private void ShowExportCallout(string intent, string message)
+    {
+        ExportCallout.SetResourceReference(Border.BackgroundProperty, $"Callout{intent}Background");
+        ExportCalloutMessage.SetResourceReference(TextBlock.ForegroundProperty, $"Callout{intent}Text");
+        ExportCalloutIcon.SetResourceReference(System.Windows.Shapes.Path.FillProperty, $"Callout{intent}Text");
+        ExportCalloutIcon.Data = (Geometry)FindResource($"IconCallout{intent}");
+        ExportCalloutMessage.Text = message;
+        ExportCallout.Visibility = Visibility.Visible;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!ExportCallout.IsVisible) return;
+
+            ExportCallout.BringIntoView();
+            UIElementAutomationPeer.CreatePeerForElement(ExportCalloutMessage)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void ClearExportCallout() => ExportCallout.Visibility = Visibility.Collapsed;
+
+    private void DismissExportCalloutButton_Click(object sender, RoutedEventArgs e) => ClearExportCallout();
 
     private interface IExportBridge
     {
@@ -446,9 +499,8 @@ public partial class MainPane : UserControl
         string? SelectedProjectId { get; set; }
         string? SelectedProjectName { get; set; }
         SyncDirection Direction { get; set; }
-        event Action<string?>? ProjectCreated;
-        event Action<PendingUpdate>? UpdatePreviewReady;
-        void Raise();
+        event Action<ExportResult>? Completed;
+        bool Raise();
     }
 
     private sealed class RevitExportBridge : IExportBridge
@@ -485,18 +537,12 @@ public partial class MainPane : UserControl
             set => _handler.Direction = value;
         }
 
-        public event Action<string?>? ProjectCreated
+        public event Action<ExportResult>? Completed
         {
-            add => _handler.ProjectCreated += value;
-            remove => _handler.ProjectCreated -= value;
+            add => _handler.Completed += value;
+            remove => _handler.Completed -= value;
         }
 
-        public event Action<PendingUpdate>? UpdatePreviewReady
-        {
-            add => _handler.UpdatePreviewReady += value;
-            remove => _handler.UpdatePreviewReady -= value;
-        }
-
-        public void Raise() => _event.Raise();
+        public bool Raise() => _event.Raise() == ExternalEventRequest.Accepted;
     }
 }

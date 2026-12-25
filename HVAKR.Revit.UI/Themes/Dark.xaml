@@ -2,10 +2,19 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <SolidColorBrush x:Key="PaneBackground" Color="#111418"/>
     <SolidColorBrush x:Key="SectionBackground" Color="#1C2127"/>
-    <SolidColorBrush x:Key="DividerBrush" Color="#1FFFFFFF"/>
+    <SolidColorBrush x:Key="DividerBrush" Color="#33FFFFFF"/>
     <SolidColorBrush x:Key="TextBrush" Color="#F6F7F9"/>
     <SolidColorBrush x:Key="MutedTextBrush" Color="#ABB3BF"/>
-    <SolidColorBrush x:Key="DisabledTextBrush" Color="#99ABB3BF"/>
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#ABB3BF"/>
+    <SolidColorBrush x:Key="FocusRingBrush" Color="#C08ABBFF"/>
+
+    <SolidColorBrush x:Key="BrandBackground" Color="#FD491A"/>
+    <SolidColorBrush x:Key="BrandText" Color="#111418"/>
+    <SolidColorBrush x:Key="PrimaryButtonBorder" Color="#33111418"/>
+    <SolidColorBrush x:Key="PrimaryButtonHoverBorder" Color="#33111418"/>
+    <SolidColorBrush x:Key="PrimaryButtonPressedBorder" Color="#66111418"/>
+    <SolidColorBrush x:Key="PrimaryButtonDisabledBackground" Color="#80FD491A"/>
+    <SolidColorBrush x:Key="PrimaryButtonDisabledText" Color="#F6F7F9"/>
 
     <SolidColorBrush x:Key="ButtonBackground" Color="#2F343C"/>
     <SolidColorBrush x:Key="ButtonHoverBackground" Color="#383E47"/>
@@ -20,16 +29,23 @@
     <SolidColorBrush x:Key="InputDisabledBackground" Color="#80383E47"/>
 
     <SolidColorBrush x:Key="MenuBackground" Color="#2F343C"/>
-    <SolidColorBrush x:Key="SelectedItemBackground" Color="#E43102"/>
-    <SolidColorBrush x:Key="SelectedItemText" Color="#FFEFEB"/>
+    <SolidColorBrush x:Key="SelectedItemBackground" Color="#332D72D2"/>
+    <SolidColorBrush x:Key="SelectedItemText" Color="#8ABBFF"/>
+
+    <SolidColorBrush x:Key="CalloutInfoBackground" Color="#332D72D2"/>
+    <SolidColorBrush x:Key="CalloutInfoText" Color="#8ABBFF"/>
+    <SolidColorBrush x:Key="CalloutSuccessBackground" Color="#33238551"/>
+    <SolidColorBrush x:Key="CalloutSuccessText" Color="#72CA9B"/>
+    <SolidColorBrush x:Key="CalloutWarningBackground" Color="#33C87619"/>
+    <SolidColorBrush x:Key="CalloutWarningText" Color="#FBB360"/>
+    <SolidColorBrush x:Key="CalloutDangerBackground" Color="#33CD4246"/>
+    <SolidColorBrush x:Key="CalloutDangerText" Color="#FA999C"/>
 
     <SolidColorBrush x:Key="SuccessTagBackground" Color="#33238551"/>
     <SolidColorBrush x:Key="SuccessTagText" Color="#72CA9B"/>
-    <SolidColorBrush x:Key="DangerTextBrush" Color="#FA999C"/>
-    <SolidColorBrush x:Key="DangerTagBackground" Color="#33CD4246"/>
     <SolidColorBrush x:Key="DangerButtonBackground" Color="#CD4246"/>
     <SolidColorBrush x:Key="DangerButtonBorder" Color="#1FFFFFFF"/>
     <SolidColorBrush x:Key="TooltipBackground" Color="#E5E8EB"/>
-    <SolidColorBrush x:Key="TooltipText" Color="#1C2127"/>
+    <SolidColorBrush x:Key="TooltipText" Color="#404854"/>
     <Color x:Key="ShadowColor">#000000</Color>
 </ResourceDictionary>
