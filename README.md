@@ -26,7 +26,7 @@ The plugin ships as an Autodesk Autoloader bundle: `HVAKR-Revit-Plugin-<version>
 
 1. If you used the old HVAKR installer (`.exe`), remove it first. See [Removing the old installer](#removing-the-old-installer). Otherwise Revit finds two add-ins with the same ID and reports an error.
 2. Close Revit.
-3. Download `HVAKR-Revit-Plugin.zip` from `https://storage.googleapis.com/hvakr-desktop-releases/revit/HVAKR-Revit-Plugin.zip`.
+3. Download `HVAKR-Revit-Plugin-<version>.zip` from the [GitHub Releases](https://github.com/flowcircuits/hvakr-revit-plugin/releases) page. Releases are internal until the plugin is on the Autodesk Marketplace, and a draft release is visible only to repository collaborators signed in to GitHub.
 4. Extract it. Move the `HVAKR.bundle` folder into `%AppData%\Autodesk\ApplicationPlugins`. Create that folder if it does not exist. The result is `%AppData%\Autodesk\ApplicationPlugins\HVAKR.bundle\PackageContents.xml`.
 5. Start Revit. The **HVAKR** button appears in the **HVAKR** panel on the ribbon's **Add-Ins** tab.
 
