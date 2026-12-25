@@ -26,6 +26,14 @@ public class ProjectLinkSelectionTests
         Assert.Equal((state, selectedId), ProjectLinkSelection.Resolve(linkedId, ["A", "B"], currentId));
 
     [Theory]
+    [InlineData("B", "B")]
+    [InlineData("unavailable", "A")]
+    [InlineData(null, "A")]
+    public void ResolveCanPreferAnAvailableSelectionWithoutChangingTheLink(string? preferredId, string selectedId) =>
+        Assert.Equal((ProjectLinkState.Linked, selectedId),
+            ProjectLinkSelection.Resolve("A", ["A", "B"], preferredId, preferSelectedId: true));
+
+    [Theory]
     [InlineData(null, ProjectLinkState.Unlinked)]
     [InlineData("missing", ProjectLinkState.Missing)]
     public void ResolveSelectsNothingWhenTheAccountHasNoProjects(string? linkedId, ProjectLinkState state) =>

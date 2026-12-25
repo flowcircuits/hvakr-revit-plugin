@@ -198,7 +198,7 @@ public partial class MainPane : UserControl
     }
 
     // Shows the project list after login and after Create new HVAKR project.
-    private void ShowProjects(List<ProjectSummary> projects, string? selectedId)
+    private void ShowProjects(List<ProjectSummary> projects, string? selectedId, bool preferSelectedId = false)
     {
         _projectsById = projects.Where(project => !project.IsArchived).ToDictionary(project => project.Id);
         var items = _projectsById.Values
@@ -211,12 +211,12 @@ public partial class MainPane : UserControl
         ProjectPicker.IsEnabled = hasProjects;
         NoProjectsText.Visibility = hasProjects ? Visibility.Collapsed : Visibility.Visible;
         AddressField.Visibility = hasProjects ? Visibility.Visible : Visibility.Collapsed;
-        SelectDocumentProject(selectedId);
+        SelectDocumentProject(selectedId, preferSelectedId);
     }
 
-    private void SelectDocumentProject(string? selectedId)
+    private void SelectDocumentProject(string? selectedId, bool preferSelectedId = false)
     {
-        var selection = ProjectLinkSelection.Resolve(_linkedProjectId, _projectsById.Keys, selectedId);
+        var selection = ProjectLinkSelection.Resolve(_linkedProjectId, _projectsById.Keys, selectedId, preferSelectedId);
         ProjectPicker.SelectedValue = selection.SelectedProjectId;
         // A new list can keep an equal ProjectListItem selected without raising SelectionChanged, so sync here too.
         ShowSelectedProject();
@@ -231,7 +231,7 @@ public partial class MainPane : UserControl
             var projects = await client.GetProjectsAsync();
             if (client != _apiClient) return; // logged out, or logged in again, while the list loaded
             var selectedId = ReferenceEquals(document, _activeDocument) ? createdProjectId : null;
-            ShowProjects(projects, selectedId ?? _selectedProject?.Id);
+            ShowProjects(projects, selectedId ?? _selectedProject?.Id, preferSelectedId: selectedId is not null);
         }
         catch (Exception ex)
         {
