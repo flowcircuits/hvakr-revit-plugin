@@ -1,4 +1,5 @@
 using System.Net;
+using HVAKR.Api.Models;
 using Xunit;
 
 namespace HVAKR.Api.Tests;
@@ -60,6 +61,47 @@ public class SpaceImportTests
         Assert.Equal(1, data.UncalculatedSpaceCount);
         Assert.Equal(1, data.CalculationErrorCount);
     }
+
+    [Fact]
+    public void A_split_space_keeps_the_values_that_only_some_parts_have()
+    {
+        var project = Deserialize<ProjectSpacesResponse>("""
+            { "spaces": {
+              "a": { "revitId": "uid-1" }, "noCooling": { "revitId": "uid-1" },
+              "c": { "revitId": "uid-2" }, "nothing": { "revitId": "uid-2" }
+            } }
+            """);
+        var calculations = Deserialize<CalculationsResponse>("""
+            {
+              "loads": {
+                "spaces": {
+                  "a": { "cooling": { "peak": { "withPlenum": { "loads": { "total": 1000 } } } } },
+                  "c": { "cooling": { "peak": { "withPlenum": { "loads": { "total": 400 } } } } }
+                },
+                "spaceHeatingLoads": { "a": { "total": 700 }, "noCooling": { "total": 300 }, "c": { "total": 100 } }
+              },
+              "airflows": {
+                "spaces": {
+                  "a": { "max": { "design": { "supply": 200, "return": 180, "exhaust": 0 } } },
+                  "noCooling": { "max": { "design": { "supply": 100, "return": 90, "exhaust": 0 } } },
+                  "c": { "max": { "design": { "supply": 50, "return": 50, "exhaust": 0 } } },
+                  "nothing": { "max": { "design": { "supply": 0, "return": 0, "exhaust": 0 } } }
+                }
+              }
+            }
+            """);
+
+        var data = SpaceImportData.Create(project, calculations);
+
+        Assert.Equal(new SpaceResults(null, 1000, 300, 270, 0), Assert.Single(data.ResultsByRevitId).Value);
+        Assert.Equal(2, data.PartialSpaceCount);
+        Assert.Equal(0, data.UncalculatedSpaceCount);
+        var (isComplete, message) = data.Describe(1, 0, NoRejections);
+        Assert.False(isComplete);
+        Assert.Contains("Kept existing values on 2 spaces split in HVAKR", message);
+    }
+
+    private static T Deserialize<T>(string json) => Newtonsoft.Json.JsonConvert.DeserializeObject<T>(json)!;
 
     [Fact]
     public async Task A_response_without_the_requested_sections_is_an_error()
