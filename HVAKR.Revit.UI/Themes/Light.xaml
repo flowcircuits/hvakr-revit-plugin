@@ -45,6 +45,7 @@
     <SolidColorBrush x:Key="SuccessTagText" Color="#1C6E42"/>
     <SolidColorBrush x:Key="DangerButtonBackground" Color="#CD4246"/>
     <SolidColorBrush x:Key="DangerButtonBorder" Color="#1A111418"/>
+    <SolidColorBrush x:Key="DangerButtonText" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="TooltipBackground" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="TooltipText" Color="#252A31"/>
     <Color x:Key="ShadowColor">#111418</Color>

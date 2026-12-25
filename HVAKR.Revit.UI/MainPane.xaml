@@ -552,6 +552,7 @@
                                                 <DataTrigger Binding="{Binding Visibility, ElementName=PreviewDeleteCallout}" Value="Visible">
                                                     <Setter Property="Background" Value="{DynamicResource DangerButtonBackground}"/>
                                                     <Setter Property="BorderBrush" Value="{DynamicResource DangerButtonBorder}"/>
+                                                    <Setter Property="Foreground" Value="{DynamicResource DangerButtonText}"/>
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
