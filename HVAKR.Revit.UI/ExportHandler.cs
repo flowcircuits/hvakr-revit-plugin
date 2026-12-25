@@ -4,7 +4,6 @@ using Autodesk.Revit.DB.Mechanical;
 using Autodesk.Revit.UI;
 using HVAKR.Api;
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace HVAKR.Revit.UI;
@@ -19,12 +18,16 @@ namespace HVAKR.Revit.UI;
 /// </summary>
 public class ExportHandler : IExternalEventHandler
 {
+    private readonly CreateIdempotencyTracker _createIdempotency = new();
+
     public Client? ApiClient { get; set; }
     public string? SelectedProjectId { get; set; }
+    public string? SelectedProjectName { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
 
     /// <summary>Raised after a create succeeds, with the new project's ID, so the pane can list it.</summary>
     public event Action<string?>? ProjectCreated;
+    public event Action<PendingUpdate>? UpdatePreviewReady;
 
     public void Execute(UIApplication app)
     {
@@ -41,22 +44,27 @@ public class ExportHandler : IExternalEventHandler
         {
             var (payloadJson, spatialSource) = BuildPayloadJson(uiDocument.Document);
             var exported = spatialSource.Elements.Count == 0
-                ? "No placed MEP spaces or rooms were found in this model or its loaded links, so only the project information was exported."
-                : $"Exported {spatialSource.Elements.Count} {spatialSource.Description}.";
+                ? "No placed MEP spaces or rooms were found in this model or its loaded links."
+                : $"Found {spatialSource.Elements.Count} {spatialSource.Description}.";
 
             // We're already on Revit's API thread here. Execute is synchronous, so sync-over-async
             // is unavoidable — but it's contained to this one call site. Don't propagate the pattern.
             switch (Direction)
             {
                 case SyncDirection.Create:
-                    var created = ApiClient.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
-                    TaskDialog.Show("HVAKR", $"Created a new HVAKR project from the Revit model. {exported}");
-                    ProjectCreated?.Invoke(ReadProjectId(created));
+                    var idempotencyKey = _createIdempotency.GetOrCreateKey(payloadJson);
+                    var created = ApiClient.CreateProjectFromRevitAsync(payloadJson, idempotencyKey).GetAwaiter().GetResult();
+                    _createIdempotency.MarkSucceeded();
+                    var skipped = created.SkippedRevitSpaces.Count;
+                    var skippedSummary = skipped > 0 ? $" Skipped Revit spaces: {skipped}." : string.Empty;
+                    TaskDialog.Show("HVAKR", $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}");
+                    ProjectCreated?.Invoke(string.IsNullOrWhiteSpace(created.Id) ? null : created.Id);
                     break;
 
-                case SyncDirection.Update when !string.IsNullOrWhiteSpace(SelectedProjectId):
-                    ApiClient.UpdateProjectFromRevitAsync(SelectedProjectId!, payloadJson).GetAwaiter().GetResult();
-                    TaskDialog.Show("HVAKR", $"Updated the selected HVAKR project from the Revit model. {exported}");
+                case SyncDirection.Update when SelectedProjectId is { } projectId && !string.IsNullOrWhiteSpace(projectId):
+                    var preview = ApiClient.PreviewUpdateProjectFromRevitAsync(projectId, payloadJson).GetAwaiter().GetResult();
+                    UpdatePreviewReady?.Invoke(new PendingUpdate(
+                        projectId, SelectedProjectName ?? projectId, payloadJson, spatialSource.Elements.Count, exported, preview));
                     break;
 
                 case SyncDirection.Update:
@@ -75,20 +83,6 @@ public class ExportHandler : IExternalEventHandler
     }
 
     public string GetName() => "HVAKR Export Handler";
-
-    // The API answers { id, changes }. The project already exists, so an unreadable answer only means
-    // the pane refreshes its list without selecting the new project.
-    private static string? ReadProjectId(string responseJson)
-    {
-        try
-        {
-            return JObject.Parse(responseJson).Value<string>("id");
-        }
-        catch (JsonReaderException)
-        {
-            return null;
-        }
-    }
 
     private static (string Json, SpatialSource Source) BuildPayloadJson(Document document)
     {

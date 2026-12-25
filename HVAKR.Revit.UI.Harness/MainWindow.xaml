@@ -7,8 +7,11 @@
         mc:Ignorable="d"
         Title="HVAKR Pane — Dev Harness" Height="680" Width="320">
     <DockPanel>
-        <CheckBox x:Name="DarkThemeToggle" DockPanel.Dock="Top" Content="Dark theme" Margin="8"
-                  Checked="DarkThemeToggle_Changed" Unchecked="DarkThemeToggle_Changed"/>
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="8">
+            <CheckBox x:Name="DarkThemeToggle" Content="Dark theme" VerticalAlignment="Center"
+                      Checked="DarkThemeToggle_Changed" Unchecked="DarkThemeToggle_Changed"/>
+            <Button Content="Sample preview" Margin="12,0,0,0" Padding="8,4" Click="SamplePreviewButton_Click"/>
+        </StackPanel>
         <Grid x:Name="RootGrid" />
     </DockPanel>
 </Window>
