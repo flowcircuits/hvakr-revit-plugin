@@ -1,4 +1,4 @@
-HVAKR Sans and HVAKR Mono are derived from IBM Plex Sans and IBM Plex Mono.
+HVAKR Sans Radius and HVAKR Mono Radius are derived from IBM Plex Sans and IBM Plex Mono.
 Copyright 2017-2018 IBM Corp. with Reserved Font Name "Plex".
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

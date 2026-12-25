@@ -9,6 +9,15 @@ using Newtonsoft.Json.Serialization;
 
 namespace HVAKR.Revit.UI;
 
+public enum ExportStatus
+{
+    Success,
+    Warning,
+    Error,
+}
+
+public sealed record ExportResult(ExportStatus Status, string Message, string? CreatedProjectId = null);
+
 /// <summary>
 /// Extracts MEP spaces (or, when the model has none, rooms or linked spaces and rooms) from the
 /// active Revit document and pushes them to HVAKR
@@ -23,22 +32,29 @@ public class ExportHandler : IExternalEventHandler
     public string? SelectedProjectId { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
 
-    /// <summary>Raised after a create succeeds, with the new project's ID, so the pane can list it.</summary>
-    public event Action<string?>? ProjectCreated;
+    public event Action<ExportResult>? Completed;
 
     public void Execute(UIApplication app)
     {
-        var uiDocument = app.ActiveUIDocument;
-        if (uiDocument is null) return;
+        var result = Export(app);
+        Completed?.Invoke(result);
+    }
 
-        if (ApiClient is null)
-        {
-            TaskDialog.Show("HVAKR", "API client is not initialized. Log in first.");
-            return;
-        }
-
+    private ExportResult Export(UIApplication app)
+    {
         try
         {
+            var uiDocument = app.ActiveUIDocument;
+            if (uiDocument is null)
+                return new(ExportStatus.Warning, "Open a Revit model before exporting.");
+
+            if (ApiClient is not { } client)
+                return new(ExportStatus.Warning, "Log in before exporting.");
+
+            var selectedProjectId = SelectedProjectId;
+            if (Direction == SyncDirection.Update && string.IsNullOrWhiteSpace(selectedProjectId))
+                return new(ExportStatus.Warning, "No selected project to update.");
+
             var (payloadJson, spatialSource) = BuildPayloadJson(uiDocument.Document);
             var exported = spatialSource.Elements.Count == 0
                 ? "No placed MEP spaces or rooms were found in this model or its loaded links, so only the project information was exported."
@@ -49,19 +65,12 @@ public class ExportHandler : IExternalEventHandler
             switch (Direction)
             {
                 case SyncDirection.Create:
-                    var created = ApiClient.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
-                    TaskDialog.Show("HVAKR", $"Created a new HVAKR project from the Revit model. {exported}");
-                    ProjectCreated?.Invoke(ReadProjectId(created));
-                    break;
-
-                case SyncDirection.Update when !string.IsNullOrWhiteSpace(SelectedProjectId):
-                    ApiClient.UpdateProjectFromRevitAsync(SelectedProjectId!, payloadJson).GetAwaiter().GetResult();
-                    TaskDialog.Show("HVAKR", $"Updated the selected HVAKR project from the Revit model. {exported}");
-                    break;
+                    var created = client.CreateProjectFromRevitAsync(payloadJson).GetAwaiter().GetResult();
+                    return new(ExportStatus.Success, $"Created a new HVAKR project from the Revit model. {exported}", ReadProjectId(created));
 
                 case SyncDirection.Update:
-                    TaskDialog.Show("HVAKR", "No selected project to update.");
-                    break;
+                    client.UpdateProjectFromRevitAsync(selectedProjectId!, payloadJson).GetAwaiter().GetResult();
+                    return new(ExportStatus.Success, $"Updated the selected HVAKR project from the Revit model. {exported}");
 
                 default:
                     throw new InvalidOperationException($"Unhandled SyncDirection: {Direction}");
@@ -70,7 +79,7 @@ public class ExportHandler : IExternalEventHandler
         catch (Exception ex)
         {
             Logger.LogError("Revit → HVAKR sync failed", ex);
-            TaskDialog.Show("HVAKR", $"Sync failed: {ex.Message}");
+            return new(ExportStatus.Error, $"Sync failed: {ex.Message}");
         }
     }
 
