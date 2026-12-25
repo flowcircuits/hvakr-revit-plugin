@@ -28,7 +28,11 @@ public partial class MainPane : UserControl
     private PendingUpdate? _pendingUpdate;
     private bool _applyingUpdate;
     private bool _isLoggedIn;
-    private (Client Client, SyncDirection Direction)? _pendingExport;
+    private (Client Client, SyncDirection Direction, object? Document)? _pendingExport;
+    private object? _activeDocument;
+    private string? _linkedProjectId;
+    private bool _hasActiveDocument;
+    private bool _changingProjectLink;
 
     public MainPane() : this(new RevitExportBridge())
     {
@@ -40,12 +44,56 @@ public partial class MainPane : UserControl
         VersionText.Text = $"v{typeof(MainPane).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}";
         _exportBridge = exportBridge;
         if (exportBridge is not null)
+        {
             exportBridge.Completed += result => Dispatcher.InvokeAsync(() => CompleteExportAsync(result));
+            exportBridge.ProjectLinkCompleted += (document, result) =>
+                Dispatcher.InvokeAsync(() => CompleteProjectLink(document, result));
+        }
         UpdateLoggedInState();
         Loaded += MainPane_Loaded;
     }
 
     public static MainPane CreateForHarness() => new(exportBridge: null);
+
+    public void SetDocumentLink(string? projectId, bool hasActiveDocument, object? document = null)
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.InvokeAsync(() => SetDocumentLink(projectId, hasActiveDocument, document));
+            return;
+        }
+
+        var documentChanged = !ReferenceEquals(_activeDocument, document) || _hasActiveDocument != hasActiveDocument;
+        var linkedProjectId = ProjectLinkSelection.Normalize(projectId);
+        if (!documentChanged && _linkedProjectId == linkedProjectId) return;
+
+        _activeDocument = document;
+        _hasActiveDocument = hasActiveDocument;
+        _linkedProjectId = linkedProjectId;
+        ProjectLinkError.Visibility = Visibility.Collapsed;
+        if (documentChanged)
+        {
+            ClearUpdatePreview();
+            ClearExportCallout();
+        }
+        SelectDocumentProject(_selectedProject?.Id);
+    }
+
+    public void ShowSampleProjects()
+    {
+        if (_exportBridge is not null) return;
+        ClearUpdatePreview();
+        _isLoggedIn = true;
+        AccountName.Text = "Sample account";
+        AvatarInitials.Text = "SA";
+        ShowProjects(
+            [
+                new() { Id = "linden", Name = "Linden Office", Address = "410 Linden Avenue" },
+                new() { Id = "oak", Name = "Oak Street Library", Address = "125 Oak Street" },
+            ],
+            selectedId: null);
+        UpdateLoggedInState();
+    }
 
     public void ApplyTheme(bool dark) =>
         Resources.MergedDictionaries[0] = new ResourceDictionary
@@ -149,7 +197,7 @@ public partial class MainPane : UserControl
         UpdateLoggedInState();
     }
 
-    // Shows the project list after login and after Create new HVAKR project, selecting selectedId when it is listed.
+    // Shows the project list after login and after Create new HVAKR project.
     private void ShowProjects(List<ProjectSummary> projects, string? selectedId)
     {
         _projectsById = projects.Where(project => !project.IsArchived).ToDictionary(project => project.Id);
@@ -163,20 +211,27 @@ public partial class MainPane : UserControl
         ProjectPicker.IsEnabled = hasProjects;
         NoProjectsText.Visibility = hasProjects ? Visibility.Collapsed : Visibility.Visible;
         AddressField.Visibility = hasProjects ? Visibility.Visible : Visibility.Collapsed;
-        ProjectPicker.SelectedIndex = hasProjects ? Math.Max(0, items.FindIndex(item => item.Id == selectedId)) : -1;
+        SelectDocumentProject(selectedId);
+    }
+
+    private void SelectDocumentProject(string? selectedId)
+    {
+        var selection = ProjectLinkSelection.Resolve(_linkedProjectId, _projectsById.Keys, selectedId);
+        ProjectPicker.SelectedValue = selection.SelectedProjectId;
         // A new list can keep an equal ProjectListItem selected without raising SelectionChanged, so sync here too.
         ShowSelectedProject();
     }
 
     // Runs on the pane's dispatcher after ExportHandler creates a project, so the new project is listed and selected.
-    private async Task RefreshProjectsAsync(string? createdProjectId)
+    private async Task RefreshProjectsAsync(string? createdProjectId, object? document)
     {
         if (_apiClient is not { } client) return;
         try
         {
             var projects = await client.GetProjectsAsync();
             if (client != _apiClient) return; // logged out, or logged in again, while the list loaded
-            ShowProjects(projects, createdProjectId ?? _selectedProject?.Id);
+            var selectedId = ReferenceEquals(document, _activeDocument) ? createdProjectId : null;
+            ShowProjects(projects, selectedId ?? _selectedProject?.Id);
         }
         catch (Exception ex)
         {
@@ -287,12 +342,79 @@ public partial class MainPane : UserControl
         UpdateExportButtons();
     }
 
+    private void UpdateProjectLinkControls()
+    {
+        var hasLink = _hasActiveDocument && _linkedProjectId is not null;
+        var isSelectedProjectLinked = hasLink && _linkedProjectId == _selectedProject?.Id;
+        var canLink = _hasActiveDocument && _selectedProject is not null && !isSelectedProjectLinked;
+        var isMissing = hasLink && ProjectLinkSelection.Resolve(_linkedProjectId, _projectsById.Keys, null).State == ProjectLinkState.Missing;
+        LinkedTag.Visibility = isSelectedProjectLinked ? Visibility.Visible : Visibility.Collapsed;
+        MissingProjectLinkText.Visibility = isMissing ? Visibility.Visible : Visibility.Collapsed;
+        ProjectLinkActions.Visibility = canLink || hasLink ? Visibility.Visible : Visibility.Collapsed;
+        ProjectLinkActions.IsEnabled = !_changingProjectLink && _pendingExport is null;
+        LinkProjectButton.Visibility = canLink ? Visibility.Visible : Visibility.Collapsed;
+        LinkProjectButton.Content = hasLink ? "Change link" : "Link to model";
+        UnlinkProjectButton.Visibility = hasLink ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LinkProjectButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedProject is { } project) ChangeProjectLink(project.Id);
+    }
+
+    private void UnlinkProjectButton_Click(object sender, RoutedEventArgs e) => ChangeProjectLink(null);
+
+    private void ChangeProjectLink(string? projectId)
+    {
+        if (!_hasActiveDocument || _changingProjectLink || _pendingExport is not null) return;
+
+        if (_exportBridge is null)
+        {
+            SetDocumentLink(projectId, _hasActiveDocument, _activeDocument);
+            return;
+        }
+
+        ProjectLinkError.Visibility = Visibility.Collapsed;
+        _changingProjectLink = true;
+        UpdateExportButtons();
+        try
+        {
+            if (_exportBridge.RaiseProjectLink(_activeDocument, projectId)) return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Failed to raise the Revit project link event", ex);
+        }
+
+        CompleteProjectLink(_activeDocument, new(false, null, "Revit couldn't start the link change. Try again."));
+    }
+
+    private void CompleteProjectLink(object? document, ProjectLinkResult result)
+    {
+        _changingProjectLink = false;
+        UpdateExportButtons();
+        if (!ReferenceEquals(document, _activeDocument)) return;
+        if (result.Succeeded)
+        {
+            SetDocumentLink(result.LinkedProjectId, _hasActiveDocument, document);
+        }
+        else
+        {
+            ProjectLinkError.Text = result.ErrorMessage;
+            ProjectLinkError.Visibility = Visibility.Visible;
+            UIElementAutomationPeer.CreatePeerForElement(ProjectLinkError)
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+    }
+
     private void UpdateExportButtons()
     {
-        ExportButton.IsEnabled = _pendingExport is null && _selectedProject is not null;
-        CreateProjectButton.IsEnabled = _pendingExport is null;
+        ExportButton.IsEnabled = _pendingExport is null && !_changingProjectLink && _selectedProject is not null;
+        CreateProjectButton.IsEnabled = _pendingExport is null && !_changingProjectLink;
+        ApplyUpdateButton.IsEnabled = _pendingExport is null && !_changingProjectLink;
         ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Preparing preview…" : "Preview update";
         CreateProjectButton.Content = _pendingExport?.Direction == SyncDirection.Create ? "Creating…" : "Create new HVAKR project";
+        UpdateProjectLinkControls();
     }
 
     private void ExportButton_Click(object sender, RoutedEventArgs e)
@@ -348,7 +470,7 @@ public partial class MainPane : UserControl
 
     private async void ApplyUpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_pendingUpdate is not { } pending || _applyingUpdate) return;
+        if (_pendingUpdate is not { } pending || _applyingUpdate || _changingProjectLink || _pendingExport is not null) return;
 
         if (_exportBridge is null)
         {
@@ -360,6 +482,8 @@ public partial class MainPane : UserControl
 
         if (_apiClient is not { } client || _selectedProject?.Id != pending.ProjectId) return;
 
+        var document = _activeDocument;
+        var wasLinked = _linkedProjectId == pending.ProjectId;
         _applyingUpdate = true;
         MainView.IsEnabled = false;
         AccountButton.IsEnabled = false;
@@ -369,7 +493,13 @@ public partial class MainPane : UserControl
             ClearUpdatePreview();
             var skippedCount = updated.SkippedRevitSpaces.Count;
             var skippedSummary = skippedCount > 0 ? $" Skipped Revit spaces: {skippedCount}." : string.Empty;
-            ShowExportCallout("Success", $"Updated {pending.ProjectName} from the Revit model.{skippedSummary}");
+            var sameModel = ReferenceEquals(document, _activeDocument);
+            var linkSummary = !sameModel && !wasLinked
+                ? " The link was not changed because the active Revit model changed."
+                : string.Empty;
+            ShowExportCallout("Success", $"Updated {pending.ProjectName} from the Revit model.{skippedSummary}{linkSummary}");
+            if (sameModel && _linkedProjectId != pending.ProjectId)
+                ChangeProjectLink(pending.ProjectId);
         }
         catch (Exception ex)
         {
@@ -406,7 +536,7 @@ public partial class MainPane : UserControl
 
     private void StartExport(SyncDirection direction, string? selectedProjectId, string? selectedProjectName = null)
     {
-        if (_pendingExport is not null) return;
+        if (_pendingExport is not null || _changingProjectLink) return;
 
         ClearExportCallout();
         if (_apiClient is not { } client || !_isLoggedIn)
@@ -422,7 +552,7 @@ public partial class MainPane : UserControl
         }
 
         ClearUpdatePreview();
-        _pendingExport = (client, direction);
+        _pendingExport = (client, direction, _activeDocument);
         UpdateExportButtons();
         _exportBridge.ApiClient = client;
         _exportBridge.SelectedProjectId = selectedProjectId;
@@ -430,7 +560,7 @@ public partial class MainPane : UserControl
         _exportBridge.Direction = direction;
         try
         {
-            if (_exportBridge.Raise()) return;
+            if (_exportBridge.Raise(_activeDocument)) return;
         }
         catch (Exception ex)
         {
@@ -451,7 +581,7 @@ public partial class MainPane : UserControl
 
         if (result.Preview is { } preview)
         {
-            if (preview.ProjectId == _selectedProject?.Id && !_applyingUpdate)
+            if (ReferenceEquals(export.Document, _activeDocument) && preview.ProjectId == _selectedProject?.Id && !_applyingUpdate)
                 ShowUpdatePreview(preview);
             return;
         }
@@ -465,7 +595,11 @@ public partial class MainPane : UserControl
         };
         ShowExportCallout(intent, result.Message);
         if (export.Direction == SyncDirection.Create && result.Status == ExportStatus.Success)
-            await RefreshProjectsAsync(result.CreatedProjectId);
+        {
+            if (result.LinkSaved && ReferenceEquals(export.Document, _activeDocument))
+                SetDocumentLink(result.CreatedProjectId, _hasActiveDocument, export.Document);
+            await RefreshProjectsAsync(result.CreatedProjectId, export.Document);
+        }
     }
 
     private void ShowExportRequiresRevitMessage() =>
@@ -500,17 +634,22 @@ public partial class MainPane : UserControl
         string? SelectedProjectName { get; set; }
         SyncDirection Direction { get; set; }
         event Action<ExportResult>? Completed;
-        bool Raise();
+        event Action<object?, ProjectLinkResult>? ProjectLinkCompleted;
+        bool Raise(object? document);
+        bool RaiseProjectLink(object? document, string? projectId);
     }
 
     private sealed class RevitExportBridge : IExportBridge
     {
         private readonly ExportHandler _handler = new();
+        private readonly ProjectLinkHandler _projectLinkHandler = new();
         private readonly ExternalEvent _event;
+        private readonly ExternalEvent _projectLinkEvent;
 
         public RevitExportBridge()
         {
             _event = ExternalEvent.Create(_handler);
+            _projectLinkEvent = ExternalEvent.Create(_projectLinkHandler);
         }
 
         public Client? ApiClient
@@ -543,6 +682,23 @@ public partial class MainPane : UserControl
             remove => _handler.Completed -= value;
         }
 
-        public bool Raise() => _event.Raise() == ExternalEventRequest.Accepted;
+        public event Action<object?, ProjectLinkResult>? ProjectLinkCompleted
+        {
+            add => _projectLinkHandler.Completed += value;
+            remove => _projectLinkHandler.Completed -= value;
+        }
+
+        public bool Raise(object? document)
+        {
+            _handler.ExpectedDocument = (Autodesk.Revit.DB.Document?)document;
+            return _event.Raise() == ExternalEventRequest.Accepted;
+        }
+
+        public bool RaiseProjectLink(object? document, string? projectId)
+        {
+            _projectLinkHandler.ExpectedDocument = (Autodesk.Revit.DB.Document?)document;
+            _projectLinkHandler.ProjectId = projectId;
+            return _projectLinkEvent.Raise() == ExternalEventRequest.Accepted;
+        }
     }
 }

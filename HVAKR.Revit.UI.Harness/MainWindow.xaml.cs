@@ -16,6 +16,18 @@ public partial class MainWindow : System.Windows.Window
     private void DarkThemeToggle_Changed(object sender, RoutedEventArgs e) =>
         _pane.ApplyTheme(DarkThemeToggle.IsChecked == true);
 
+    private void SampleLinksButton_Click(object sender, RoutedEventArgs e)
+    {
+        _pane.SetDocumentLink("oak", hasActiveDocument: true);
+        _pane.ShowSampleProjects();
+    }
+
+    private void MissingLinkButton_Click(object sender, RoutedEventArgs e)
+    {
+        _pane.SetDocumentLink("unavailable-project", hasActiveDocument: true);
+        _pane.ShowSampleProjects();
+    }
+
     private void SamplePreviewButton_Click(object sender, RoutedEventArgs e)
     {
         var preview = new RevitSyncResponse
