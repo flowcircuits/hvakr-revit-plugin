@@ -16,7 +16,7 @@ public enum ExportStatus
 }
 
 public sealed record ExportResult(
-    ExportStatus Status, string Message, string? CreatedProjectId = null, PendingUpdate? Preview = null);
+    ExportStatus Status, string Message, string? CreatedProjectId = null, PendingUpdate? Preview = null, bool LinkSaved = false);
 
 /// <summary>
 /// Extracts MEP spaces (or, when the model has none, rooms or linked spaces and rooms) from the
@@ -34,12 +34,14 @@ public class ExportHandler : IExternalEventHandler
     public string? SelectedProjectId { get; set; }
     public string? SelectedProjectName { get; set; }
     public SyncDirection Direction { get; set; } = SyncDirection.Update;
+    internal Document? ExpectedDocument { get; set; }
 
     public event Action<ExportResult>? Completed;
 
     public void Execute(UIApplication app)
     {
         var result = Export(app);
+        ExpectedDocument = null;
         Completed?.Invoke(result);
     }
 
@@ -59,6 +61,9 @@ public class ExportHandler : IExternalEventHandler
                 return new(ExportStatus.Warning, "No selected project to update.");
 
             var document = uiDocument.Document;
+            if (!Equals(document, ExpectedDocument))
+                return new(ExportStatus.Warning, "The active Revit model changed. Try again in the intended model.");
+
             var (payloadJson, spatialSource) = BuildPayloadJson(document);
             var exported = spatialSource.Elements.Count == 0
                 ? "No placed MEP spaces or rooms were found in this model or its loaded links."
@@ -77,8 +82,13 @@ public class ExportHandler : IExternalEventHandler
                     _createIdempotency.MarkSucceeded(documentKey);
                     var skipped = created.SkippedRevitSpaces.Count;
                     var skippedSummary = skipped > 0 ? $" Skipped Revit spaces: {skipped}." : string.Empty;
-                    return new(ExportStatus.Success, $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}",
-                        string.IsNullOrWhiteSpace(created.Id) ? null : created.Id);
+                    var createdId = ProjectLinkSelection.Normalize(created.Id);
+                    var linkSaved = createdId is not null && TrySaveCreatedProjectLink(document, createdId);
+                    var linkSummary = createdId is not null && !linkSaved
+                        ? " The project was created, but the link couldn't be saved in the Revit model."
+                        : string.Empty;
+                    return new(ExportStatus.Success, $"Created a new HVAKR project from the Revit model. {exported}{skippedSummary}{linkSummary}",
+                        createdId, LinkSaved: linkSaved);
 
                 case SyncDirection.Update when selectedProjectId is { } projectId:
                     var preview = client.PreviewUpdateProjectFromRevitAsync(projectId, payloadJson).GetAwaiter().GetResult();
@@ -97,6 +107,19 @@ public class ExportHandler : IExternalEventHandler
     }
 
     public string GetName() => "HVAKR Export Handler";
+
+    private static bool TrySaveCreatedProjectLink(Document document, string projectId)
+    {
+        try
+        {
+            return DocumentProjectLink.Write(document, projectId);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("Couldn't save the new HVAKR project link in the Revit model", ex);
+            return false;
+        }
+    }
 
     private static (string Json, SpatialSource Source) BuildPayloadJson(Document document)
     {
