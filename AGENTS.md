@@ -36,6 +36,16 @@ Namespace convention is one-to-one with the project name (e.g. `HVAKR.Api.Client
 
 ## Workflow
 
+### HSF tasks and pull requests
+
+HSF (HVAKR software factory) is the team's work tracker in Notion. Before changing code, link an `HSF-<n>` task under [Revit & gbXML](https://app.notion.com/p/Revit-gbXML-409c597105c981639179e07e441bca04).
+
+The [HSF workflow](https://github.com/flowcircuits/hvakr/blob/master/.agents/workflows/hsf.md) documents the CLI and its conventions. Use your own `HSF_API_KEY` (an integration key for unattended agents). The CLI is `pnpm run hsf` in `flowcircuits/hvakr`; run its script directly from the plugin checkout (for example, `node ../hvakr/scripts/hsf.mjs`) so `start` links the plugin workspace, not the reference checkout. Do not commit the local `.context/hsf-task.json` link.
+
+1. Search first with `tasks list --search "<words>"`, then link the matching task with `start HSF-<n>`. If none fits, use `start --new "<title>" --priority P2 --tags Development --topics <Revit & gbXML topic URL> --body-file <task body file>`. Follow the HSF workflow's task body template. `start` sets the task to `In Progress`; don't set it to `Ready`, which dispatches another agent.
+2. For cloud work, check `sessions list --task HSF-<n> --json` before adding a duplicate. If the session isn't listed, record it with `sessions create "<what this session does>" --task HSF-<n> --status Running --platform Devin --session <session ID> --link <session URL>` (use the actual platform, ID, and URL). When the session ends, update the session record to `Done`, `Failed`, or `Stopped` as appropriate.
+3. Title the PR `[HSF-<n>] <type>(<scope>): <subject>` and link the Notion task in the PR body. Set the task to `In Review` when the PR opens and `Shipped` only after it merges (`tasks update HSF-<n> --status "<status>"`).
+
 ### Iterate fast — don't open Revit for every change
 
 Use `HVAKR.Revit.UI.Harness` as the dev harness:
