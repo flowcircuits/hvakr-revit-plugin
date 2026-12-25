@@ -33,6 +33,7 @@ public partial class MainPane : UserControl
     private string? _linkedProjectId;
     private bool _hasActiveDocument;
     private bool _changingProjectLink;
+    private Client? _pendingImport;
 
     public MainPane() : this(new RevitExportBridge())
     {
@@ -46,6 +47,7 @@ public partial class MainPane : UserControl
         if (exportBridge is not null)
         {
             exportBridge.Completed += result => Dispatcher.InvokeAsync(() => CompleteExportAsync(result));
+            exportBridge.ImportCompleted += result => Dispatcher.InvokeAsync(() => CompleteImport(result));
             exportBridge.ProjectLinkCompleted += (document, result) =>
                 Dispatcher.InvokeAsync(() => CompleteProjectLink(document, result));
         }
@@ -351,7 +353,7 @@ public partial class MainPane : UserControl
         LinkedTag.Visibility = isSelectedProjectLinked ? Visibility.Visible : Visibility.Collapsed;
         MissingProjectLinkText.Visibility = isMissing ? Visibility.Visible : Visibility.Collapsed;
         ProjectLinkActions.Visibility = canLink || hasLink ? Visibility.Visible : Visibility.Collapsed;
-        ProjectLinkActions.IsEnabled = !_changingProjectLink && _pendingExport is null;
+        ProjectLinkActions.IsEnabled = !_changingProjectLink && _pendingExport is null && _pendingImport is null;
         LinkProjectButton.Visibility = canLink ? Visibility.Visible : Visibility.Collapsed;
         LinkProjectButton.Content = hasLink ? "Change link" : "Link to model";
         UnlinkProjectButton.Visibility = hasLink ? Visibility.Visible : Visibility.Collapsed;
@@ -366,7 +368,7 @@ public partial class MainPane : UserControl
 
     private void ChangeProjectLink(string? projectId)
     {
-        if (!_hasActiveDocument || _changingProjectLink || _pendingExport is not null) return;
+        if (!_hasActiveDocument || _changingProjectLink || _pendingExport is not null || _pendingImport is not null) return;
 
         if (_exportBridge is null)
         {
@@ -409,9 +411,12 @@ public partial class MainPane : UserControl
 
     private void UpdateExportButtons()
     {
-        ExportButton.IsEnabled = _pendingExport is null && !_changingProjectLink && _selectedProject is not null;
-        CreateProjectButton.IsEnabled = _pendingExport is null && !_changingProjectLink;
-        ApplyUpdateButton.IsEnabled = _pendingExport is null && !_changingProjectLink;
+        var idle = _pendingExport is null && _pendingImport is null && !_changingProjectLink;
+        ExportButton.IsEnabled = idle && _selectedProject is not null;
+        CreateProjectButton.IsEnabled = idle;
+        ApplyUpdateButton.IsEnabled = idle;
+        ImportButton.IsEnabled = idle && _selectedProject is not null;
+        ImportButton.Content = _pendingImport is null ? "Import loads and airflows" : "Importing…";
         ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Preparing preview…" : "Preview update";
         CreateProjectButton.Content = _pendingExport?.Direction == SyncDirection.Create ? "Creating…" : "Create new HVAKR project";
         UpdateProjectLinkControls();
@@ -470,7 +475,7 @@ public partial class MainPane : UserControl
 
     private async void ApplyUpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_pendingUpdate is not { } pending || _applyingUpdate || _changingProjectLink || _pendingExport is not null) return;
+        if (_pendingUpdate is not { } pending || _applyingUpdate || _changingProjectLink || _pendingExport is not null || _pendingImport is not null) return;
 
         if (_exportBridge is null)
         {
@@ -536,7 +541,7 @@ public partial class MainPane : UserControl
 
     private void StartExport(SyncDirection direction, string? selectedProjectId, string? selectedProjectName = null)
     {
-        if (_pendingExport is not null || _changingProjectLink) return;
+        if (_pendingExport is not null || _pendingImport is not null || _changingProjectLink) return;
 
         ClearExportCallout();
         if (_apiClient is not { } client || !_isLoggedIn)
@@ -586,14 +591,7 @@ public partial class MainPane : UserControl
             return;
         }
 
-        var intent = result.Status switch
-        {
-            ExportStatus.Success => "Success",
-            ExportStatus.Warning => "Warning",
-            ExportStatus.Error => "Danger",
-            _ => throw new ArgumentOutOfRangeException(nameof(result), result.Status, null),
-        };
-        ShowExportCallout(intent, result.Message);
+        ShowExportCallout(CalloutIntent(result.Status), result.Message);
         if (export.Direction == SyncDirection.Create && result.Status == ExportStatus.Success)
         {
             if (result.LinkSaved && ReferenceEquals(export.Document, _activeDocument))
@@ -601,6 +599,88 @@ public partial class MainPane : UserControl
             await RefreshProjectsAsync(result.CreatedProjectId, export.Document);
         }
     }
+
+    private async void ImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_pendingExport is not null || _pendingImport is not null || _changingProjectLink) return;
+
+        ClearExportCallout();
+        if (_selectedProject is not { } project)
+        {
+            ShowExportCallout("Warning", "Please select a project first.");
+            return;
+        }
+
+        if (_apiClient is not { } client || !_isLoggedIn)
+        {
+            ShowExportCallout("Warning", "Please log in first.");
+            return;
+        }
+
+        if (_exportBridge is null)
+        {
+            ShowExportCallout("Info", "Import requires the HVAKR pane to be running inside Revit.");
+            return;
+        }
+
+        ClearUpdatePreview();
+        var document = _activeDocument;
+        _pendingImport = client;
+        UpdateExportButtons();
+        try
+        {
+            var data = await client.GetSpaceImportDataAsync(project.Id);
+            // Logged out, or another project was selected, while the results loaded.
+            if (client == _apiClient && _selectedProject?.Id == project.Id)
+            {
+                if (!ReferenceEquals(document, _activeDocument))
+                    ShowExportCallout("Warning", "The active Revit model changed. Try again in the intended model.");
+                else if (data.ResultsByRevitId.Count == 0)
+                    ShowExportCallout("Warning", data.Describe(0, 0, new Dictionary<string, int>()).Message);
+                else if (_exportBridge.RaiseImport(document, data))
+                    return; // CompleteImport ends the pending state.
+                else
+                    ShowExportCallout("Danger", "Revit couldn't start the import. Try again.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError("HVAKR → Revit import failed", ex);
+            if (client == _apiClient) ShowExportCallout("Danger", $"Import failed: {ex.Message}");
+        }
+
+        _pendingImport = null;
+        UpdateExportButtons();
+    }
+
+    private void CompleteImport(ExportResult result)
+    {
+        var client = _pendingImport;
+        _pendingImport = null;
+        UpdateExportButtons();
+        if (client is not null && client == _apiClient) ShowImportResult(result);
+    }
+
+    public void ShowImportResult(ExportResult result)
+    {
+        if (_exportBridge is null)
+        {
+            ClearUpdatePreview();
+            LoginView.Visibility = Visibility.Collapsed;
+            MainView.Visibility = Visibility.Visible;
+            ShowProjects([new() { Id = "sample-project", Name = "Sample project · Linden Office", Address = "100 Linden Ave" }], selectedId: null);
+        }
+
+        ShowExportCallout(CalloutIntent(result.Status), result.Message);
+    }
+
+    private static string CalloutIntent(ExportStatus status) => status switch
+    {
+        ExportStatus.Success => "Success",
+        ExportStatus.Warning => "Warning",
+        ExportStatus.Error => "Danger",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
 
     private void ShowExportRequiresRevitMessage() =>
         ShowExportCallout("Info", "Export requires the HVAKR pane to be running inside Revit.");
@@ -637,6 +717,8 @@ public partial class MainPane : UserControl
         event Action<object?, ProjectLinkResult>? ProjectLinkCompleted;
         bool Raise(object? document);
         bool RaiseProjectLink(object? document, string? projectId);
+        event Action<ExportResult>? ImportCompleted;
+        bool RaiseImport(object? document, SpaceImportData data);
     }
 
     private sealed class RevitExportBridge : IExportBridge
@@ -644,12 +726,15 @@ public partial class MainPane : UserControl
         private readonly ExportHandler _handler = new();
         private readonly ProjectLinkHandler _projectLinkHandler = new();
         private readonly ExternalEvent _event;
+        private readonly ImportHandler _importHandler = new();
         private readonly ExternalEvent _projectLinkEvent;
+        private readonly ExternalEvent _importEvent;
 
         public RevitExportBridge()
         {
             _event = ExternalEvent.Create(_handler);
             _projectLinkEvent = ExternalEvent.Create(_projectLinkHandler);
+            _importEvent = ExternalEvent.Create(_importHandler);
         }
 
         public Client? ApiClient
@@ -699,6 +784,19 @@ public partial class MainPane : UserControl
             _projectLinkHandler.ExpectedDocument = (Autodesk.Revit.DB.Document?)document;
             _projectLinkHandler.ProjectId = projectId;
             return _projectLinkEvent.Raise() == ExternalEventRequest.Accepted;
+        }
+
+        public event Action<ExportResult>? ImportCompleted
+        {
+            add => _importHandler.Completed += value;
+            remove => _importHandler.Completed -= value;
+        }
+
+        public bool RaiseImport(object? document, SpaceImportData data)
+        {
+            _importHandler.ExpectedDocument = (Autodesk.Revit.DB.Document?)document;
+            _importHandler.Data = data;
+            return _importEvent.Raise() == ExternalEventRequest.Accepted;
         }
     }
 }

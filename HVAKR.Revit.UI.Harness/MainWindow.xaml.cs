@@ -1,4 +1,5 @@
 using System.Windows;
+using HVAKR.Api;
 using HVAKR.Api.Models;
 
 namespace HVAKR.Revit.UI.Harness;
@@ -15,6 +16,13 @@ public partial class MainWindow : System.Windows.Window
 
     private void DarkThemeToggle_Changed(object sender, RoutedEventArgs e) =>
         _pane.ApplyTheme(DarkThemeToggle.IsChecked == true);
+
+    private void SampleImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        var data = new SpaceImportData(new Dictionary<string, SpaceResults>(), UnlinkedSpaceCount: 2, UncalculatedSpaceCount: 1, CalculationErrorCount: 0);
+        var (_, message) = data.Describe(updatedCount: 21, notInModelCount: 3, new Dictionary<string, int>());
+        _pane.ShowImportResult(new ExportResult(ExportStatus.Warning, message));
+    }
 
     private void SampleLinksButton_Click(object sender, RoutedEventArgs e)
     {

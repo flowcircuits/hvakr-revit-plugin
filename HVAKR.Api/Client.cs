@@ -75,6 +75,30 @@ public sealed class Client(HttpClient httpClient, string apiKey)
         return JsonConvert.DeserializeObject<ProjectDetails>(content);
     }
 
+    /// <summary>Calculated loads and airflows of a project, matched to Revit elements.</summary>
+    public async Task<SpaceImportData> GetSpaceImportDataAsync(string projectId)
+    {
+        if (string.IsNullOrWhiteSpace(projectId))
+            throw new ArgumentException("Project ID is required.", nameof(projectId));
+
+        var path = $"/v0/projects/{Uri.EscapeDataString(projectId)}";
+        var project = await GetAsync<ProjectSpacesResponse>($"{path}?expand=spaces").ConfigureAwait(false);
+        var calculations = await GetAsync<CalculationsResponse>($"{path}/calculations?include=loads,airflows").ConfigureAwait(false);
+        if (calculations.Loads is null || calculations.Airflows is null)
+            throw new JsonSerializationException("The calculations response is missing loads or airflows.");
+
+        return SpaceImportData.Create(project, calculations);
+    }
+
+    private async Task<T> GetAsync<T>(string path)
+        where T : class
+    {
+        using var response = await SendAsync(HttpMethod.Get, path).ConfigureAwait(false);
+        var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        return JsonConvert.DeserializeObject<T>(content)
+            ?? throw new JsonSerializationException($"The response to {path} was empty.");
+    }
+
     public Task<RevitCreateResponse> CreateProjectFromRevitAsync(string revitPayloadJson, string? idempotencyKey = null) =>
         SendRevitPayloadAsync<RevitCreateResponse>(HttpMethod.Post, "/revit/v0/projects", revitPayloadJson,
             string.IsNullOrWhiteSpace(idempotencyKey) ? Guid.NewGuid().ToString("D") : idempotencyKey);

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repo is the **HVAKR Revit Plugin** — a .NET 8 and .NET 10 / WPF plugin that connects Autodesk Revit to the HVAKR cloud platform (`https://api.hvakr.com/v0`). It lets mechanical engineers send spaces, boundaries, and building data from Revit to HVAKR to create or update a project, so they can run load calcs and design equipment without re-keying the model. It does not change the Revit model.
+This repo is the **HVAKR Revit Plugin** — a .NET 8 and .NET 10 / WPF plugin that connects Autodesk Revit to the HVAKR cloud platform (`https://api.hvakr.com/v0`). It lets mechanical engineers send spaces, boundaries, and building data from Revit to HVAKR to create or update a project, so they can run load calcs and design equipment without re-keying the model. It changes the Revit model only to save the HVAKR project link (`DocumentProjectLink`) and to import calculated loads and airflows into the design parameters of MEP spaces (`ImportHandler`).
 
 This file documents the conventions and architecture for anyone (human or AI) working in the codebase.
 
@@ -192,6 +192,8 @@ Endpoints currently consumed by the plugin:
 | GET    | `/v0/projects/{id}[?expand=true]`      | `Client.GetProjectDetailsAsync`         |
 | POST   | `/revit/v0/projects`                   | `Client.CreateProjectFromRevitAsync`    |
 | PATCH  | `/revit/v0/projects/{id}?commit=true`  | `Client.UpdateProjectFromRevitAsync`    |
+| GET    | `/v0/projects/{id}?expand=spaces`      | `Client.GetSpaceImportDataAsync`        |
+| GET    | `/v0/projects/{id}/calculations?include=loads,airflows` | `Client.GetSpaceImportDataAsync` |
 
 The Revit ingestion namespace is versioned independently from the core `/v0` API. Its request body is `{ projectAddress, projectName, projectRotationDegrees, revitSpaces[] }`. When field names change on one side, update the other in the same release cycle.
 
