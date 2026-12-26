@@ -227,8 +227,7 @@ public partial class MainPane : UserControl
     private void SelectDocumentProject(string? selectedId, bool preferSelectedId = false)
     {
         var items = (IEnumerable<ProjectListItem>?)ProjectPicker.ItemsSource ?? [];
-        var linkId = string.IsNullOrWhiteSpace(ProjectSearchBox.Text) ? _linkedProjectId : null;
-        var selection = ProjectLinkSelection.Resolve(linkId, items.Select(item => item.Id), selectedId, preferSelectedId);
+        var selection = ProjectLinkSelection.Resolve(_linkedProjectId, items.Select(item => item.Id), selectedId, preferSelectedId);
         ProjectPicker.SelectedValue = selection.SelectedProjectId;
         ShowSelectedProject();
     }
