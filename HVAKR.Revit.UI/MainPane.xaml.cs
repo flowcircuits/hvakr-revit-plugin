@@ -218,10 +218,10 @@ public partial class MainPane : UserControl
         if (!_canWriteProjects) ClearUpdatePreview();
     }
 
-    private void ShowProjects(List<ProjectSummary> projects, string? selectedId, bool preferSelectedId = false)
+    private void ShowProjects(List<ProjectSummary> projects, string? selectedId, bool preferSelectedId = false, bool preserveSearch = false)
     {
         _projectsById = projects.Where(project => !project.IsArchived).ToDictionary(project => project.Id);
-        UpdateProjectPicker(selectedId, preferSelectedId);
+        UpdateProjectPicker(selectedId, preferSelectedId, preserveSearch);
     }
 
     private void SelectDocumentProject(string? selectedId, bool preferSelectedId = false)
@@ -232,10 +232,15 @@ public partial class MainPane : UserControl
         ShowSelectedProject();
     }
 
-    private void UpdateProjectPicker(string? selectedId, bool preferSelectedId = false)
+    private void UpdateProjectPicker(string? selectedId, bool preferSelectedId = false, bool preserveSearch = false)
     {
-        var query = ProjectSearchBox.Text;
-        var items = ProjectFilter.Filter(_projectsById.Values, query)
+        _updatingProjectItems = true;
+        if (preferSelectedId && !preserveSearch && selectedId is not null &&
+            _projectsById.TryGetValue(selectedId, out var preferredProject) &&
+            !ProjectFilter.Filter([preferredProject], ProjectSearchBox.Text).Any())
+            ProjectSearchBox.Clear();
+
+        var items = ProjectFilter.Filter(_projectsById.Values, ProjectSearchBox.Text)
             .Select(project => new ProjectListItem(project.Id, project.Name ?? project.Number ?? project.Id))
             .ToList();
 
@@ -247,7 +252,6 @@ public partial class MainPane : UserControl
             : _canWriteProjects ? "You have no HVAKR projects yet. Create one from this model." : "You have no HVAKR projects yet.";
         NoProjectsText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        _updatingProjectItems = true;
         ProjectPicker.ItemsSource = items;
         SelectDocumentProject(selectedId, preferSelectedId);
         _updatingProjectItems = false;
@@ -257,7 +261,7 @@ public partial class MainPane : UserControl
     {
         ProjectSearchPlaceholder.Visibility = ProjectSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearProjectSearchButton.Visibility = ProjectSearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (_isLoggedIn) UpdateProjectPicker(_selectedProject?.Id);
+        if (_isLoggedIn && !_updatingProjectItems) UpdateProjectPicker(_selectedProject?.Id);
     }
 
     private void ClearProjectSearchButton_Click(object sender, RoutedEventArgs e)
@@ -288,7 +292,8 @@ public partial class MainPane : UserControl
 
             if (meTask is not null) ShowAccount(await meTask);
             var selectedId = ReferenceEquals(document, _activeDocument) ? createdProjectId : null;
-            ShowProjects(projects, selectedId ?? _selectedProject?.Id, preferSelectedId: updateAccount || selectedId is not null);
+            ShowProjects(projects, selectedId ?? _selectedProject?.Id,
+                preferSelectedId: updateAccount || selectedId is not null, preserveSearch: updateAccount);
         }
         catch (Exception ex)
         {
