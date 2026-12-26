@@ -261,7 +261,8 @@ public partial class MainPane : UserControl
     {
         ProjectSearchPlaceholder.Visibility = ProjectSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         ClearProjectSearchButton.Visibility = ProjectSearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (_isLoggedIn && !_updatingProjectItems) UpdateProjectPicker(_selectedProject?.Id);
+        if (_isLoggedIn && !_updatingProjectItems)
+            UpdateProjectPicker(_selectedProject?.Id, preferSelectedId: _selectedProject is not null, preserveSearch: true);
     }
 
     private void ClearProjectSearchButton_Click(object sender, RoutedEventArgs e)
