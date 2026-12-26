@@ -28,6 +28,9 @@ public partial class MainPane : UserControl
     private PendingUpdate? _pendingUpdate;
     private bool _applyingUpdate;
     private bool _isLoggedIn;
+    private bool _canWriteProjects;
+    private bool _refreshingProjects;
+    private bool _updatingProjectItems;
     private (Client Client, SyncDirection Direction, object? Document)? _pendingExport;
     private object? _activeDocument;
     private string? _linkedProjectId;
@@ -81,17 +84,24 @@ public partial class MainPane : UserControl
         SelectDocumentProject(_selectedProject?.Id);
     }
 
-    public void ShowSampleProjects()
+    public void ShowSampleProjects(bool readOnly = false)
     {
         if (_exportBridge is not null) return;
         ClearUpdatePreview();
+        ClearExportCallout();
+        ProjectSearchBox.Clear();
         _isLoggedIn = true;
-        AccountName.Text = "Sample account";
-        AvatarInitials.Text = "SA";
+        ShowAccount(new()
+        {
+            User = new() { FirstName = "Sample", LastName = "Account", Email = "sample@example.com" },
+            Organizations = [new() { Name = "Linden Engineering" }],
+            Plan = new() { License = readOnly ? null : "team", ApiAccess = true },
+        });
         ShowProjects(
             [
-                new() { Id = "linden", Name = "Linden Office", Address = "410 Linden Avenue" },
-                new() { Id = "oak", Name = "Oak Street Library", Address = "125 Oak Street" },
+                new() { Id = "linden", Name = "Linden Office", Address = "410 Linden Avenue", FolderPath = "Commercial / Offices" },
+                new() { Id = "oak", Name = "Oak Street Library", Address = "125 Oak Street", OrganizationName = "Linden Engineering", FolderName = "Civic" },
+                new() { Id = "maple", Name = "Maple Medical Center", Address = "86 Maple Avenue", FolderName = "Healthcare" },
             ],
             selectedId: null);
         UpdateLoggedInState();
@@ -184,61 +194,116 @@ public partial class MainPane : UserControl
         var meTask = _apiClient.GetMeAsync();
         var projectsTask = _apiClient.GetProjectsAsync();
         await Task.WhenAll(meTask, projectsTask);
-        var me = meTask.Result;
-        var projects = projectsTask.Result;
-
-        var name = $"{me.FirstName} {me.LastName}".Trim();
-        AccountName.Text = name.Length > 0 ? name : me.Email ?? string.Empty;
-        AccountEmail.Text = me.Email ?? string.Empty;
-        AvatarInitials.Text = GetInitials(me);
-        AccountButton.ToolTip = AccountName.Text;
-
-        ShowProjects(projects, selectedId: null);
+        ShowAccount(meTask.Result);
+        ShowProjects(projectsTask.Result, selectedId: null);
 
         _isLoggedIn = true;
         UpdateLoggedInState();
     }
 
-    // Shows the project list after login and after Create new HVAKR project.
+    private void ShowAccount(MeResponse me)
+    {
+        var name = $"{me.User?.FirstName} {me.User?.LastName}".Trim();
+        AccountName.Text = name.Length > 0 ? name : me.User?.Email ?? string.Empty;
+        AccountEmail.Text = me.User?.Email ?? string.Empty;
+        AvatarInitials.Text = GetInitials(me.User);
+        AccountButton.ToolTip = AccountName.Text;
+        var organization = me.OrganizationSummary;
+        AccountOrganization.Text = organization ?? string.Empty;
+        AccountOrganization.Visibility = organization is null ? Visibility.Collapsed : Visibility.Visible;
+
+        _canWriteProjects = me.CanWriteProjects;
+        WriteAccessMessage.Text = me.WriteAccessNotice ?? string.Empty;
+        WriteAccessCallout.Visibility = _canWriteProjects ? Visibility.Collapsed : Visibility.Visible;
+        if (!_canWriteProjects) ClearUpdatePreview();
+    }
+
     private void ShowProjects(List<ProjectSummary> projects, string? selectedId, bool preferSelectedId = false)
     {
         _projectsById = projects.Where(project => !project.IsArchived).ToDictionary(project => project.Id);
-        var items = _projectsById.Values
-            .Select(p => new ProjectListItem(p.Id, p.Name ?? p.Number ?? p.Id))
-            .ToList();
-        ProjectPicker.ItemsSource = items;
-
-        // An account with no projects still logs in, so it can create its first project from the model.
-        var hasProjects = items.Count > 0;
-        ProjectPicker.IsEnabled = hasProjects;
-        NoProjectsText.Visibility = hasProjects ? Visibility.Collapsed : Visibility.Visible;
-        AddressField.Visibility = hasProjects ? Visibility.Visible : Visibility.Collapsed;
-        SelectDocumentProject(selectedId, preferSelectedId);
+        UpdateProjectPicker(selectedId, preferSelectedId);
     }
 
     private void SelectDocumentProject(string? selectedId, bool preferSelectedId = false)
     {
-        var selection = ProjectLinkSelection.Resolve(_linkedProjectId, _projectsById.Keys, selectedId, preferSelectedId);
+        var items = (IEnumerable<ProjectListItem>?)ProjectPicker.ItemsSource ?? [];
+        var linkId = string.IsNullOrWhiteSpace(ProjectSearchBox.Text) ? _linkedProjectId : null;
+        var selection = ProjectLinkSelection.Resolve(linkId, items.Select(item => item.Id), selectedId, preferSelectedId);
         ProjectPicker.SelectedValue = selection.SelectedProjectId;
-        // A new list can keep an equal ProjectListItem selected without raising SelectionChanged, so sync here too.
         ShowSelectedProject();
     }
 
-    // Runs on the pane's dispatcher after ExportHandler creates a project, so the new project is listed and selected.
-    private async Task RefreshProjectsAsync(string? createdProjectId, object? document)
+    private void UpdateProjectPicker(string? selectedId, bool preferSelectedId = false)
     {
-        if (_apiClient is not { } client) return;
+        var query = ProjectSearchBox.Text;
+        var items = ProjectFilter.Filter(_projectsById.Values, query)
+            .Select(project => new ProjectListItem(project.Id, project.Name ?? project.Number ?? project.Id))
+            .ToList();
+
+        var hasProjects = _projectsById.Count > 0;
+        ProjectSearch.Visibility = hasProjects ? Visibility.Visible : Visibility.Collapsed;
+        ProjectPicker.IsEnabled = items.Count > 0;
+        NoProjectsText.Text = hasProjects
+            ? "No matching projects."
+            : _canWriteProjects ? "You have no HVAKR projects yet. Create one from this model." : "You have no HVAKR projects yet.";
+        NoProjectsText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        _updatingProjectItems = true;
+        ProjectPicker.ItemsSource = items;
+        SelectDocumentProject(selectedId, preferSelectedId);
+        _updatingProjectItems = false;
+    }
+
+    private void ProjectSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        ProjectSearchPlaceholder.Visibility = ProjectSearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearProjectSearchButton.Visibility = ProjectSearchBox.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (_isLoggedIn) UpdateProjectPicker(_selectedProject?.Id);
+    }
+
+    private void ClearProjectSearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        ProjectSearchBox.Clear();
+        ProjectSearchBox.Focus();
+    }
+
+    private async void RefreshProjectsButton_Click(object sender, RoutedEventArgs e)
+    {
+        ClearExportCallout();
+        await RefreshProjectsAsync(updateAccount: true);
+    }
+
+    private async Task RefreshProjectsAsync(bool updateAccount, string? createdProjectId = null, object? document = null)
+    {
+        if (_apiClient is not { } client || _refreshingProjects) return;
+
+        _refreshingProjects = true;
+        UpdateExportButtons();
         try
         {
-            var projects = await client.GetProjectsAsync();
+            var projectsTask = client.GetProjectsAsync();
+            var meTask = updateAccount ? client.GetMeAsync() : null;
+            if (meTask is not null) await Task.WhenAll(projectsTask, meTask);
+            var projects = await projectsTask;
             if (client != _apiClient) return; // logged out, or logged in again, while the list loaded
+
+            if (meTask is not null) ShowAccount(await meTask);
             var selectedId = ReferenceEquals(document, _activeDocument) ? createdProjectId : null;
-            ShowProjects(projects, selectedId ?? _selectedProject?.Id, preferSelectedId: selectedId is not null);
+            ShowProjects(projects, selectedId ?? _selectedProject?.Id, preferSelectedId: updateAccount || selectedId is not null);
         }
         catch (Exception ex)
         {
-            // The project was created and the user was told so; only the list is stale until the next login.
-            Logger.LogError("Project list refresh after create failed", ex);
+            Logger.LogError("Project list refresh failed", ex);
+            if (updateAccount && client == _apiClient)
+                ShowExportCallout("Danger", "Couldn't refresh projects. Check your connection and try again.");
+        }
+        finally
+        {
+            if (client == _apiClient)
+            {
+                _refreshingProjects = false;
+                UpdateExportButtons();
+            }
         }
     }
 
@@ -261,13 +326,13 @@ public partial class MainPane : UserControl
         LoginButton_Click(LoginButton, e);
     }
 
-    private static string GetInitials(MeUser me)
+    private static string GetInitials(MeUser? me)
     {
-        var initials = string.Concat(new[] { me.FirstName, me.LastName }
+        var initials = string.Concat(new[] { me?.FirstName, me?.LastName }
             .Where(part => !string.IsNullOrWhiteSpace(part))
             .Select(part => char.ToUpperInvariant(part!.Trim()[0])));
         if (initials.Length > 0) return initials;
-        return string.IsNullOrEmpty(me.Email) ? "?" : char.ToUpperInvariant(me.Email[0]).ToString();
+        return string.IsNullOrEmpty(me?.Email) ? "?" : char.ToUpperInvariant(me.Email[0]).ToString();
     }
 
     private void AccountButton_Click(object sender, RoutedEventArgs e) => AccountMenu.IsOpen = !AccountMenu.IsOpen;
@@ -319,10 +384,13 @@ public partial class MainPane : UserControl
     {
         ClearUpdatePreview();
         _isLoggedIn = false;
+        _canWriteProjects = false;
+        _refreshingProjects = false;
         _apiClient = null;
         if (_exportBridge is not null) _exportBridge.ApiClient = null;
         _selectedProject = null;
         _projectsById = new Dictionary<string, ProjectSummary>();
+        ProjectSearchBox.Clear();
         _httpClient?.Dispose();
         _httpClient = null;
         ClearExportCallout();
@@ -331,15 +399,20 @@ public partial class MainPane : UserControl
 
     private void ProjectPicker_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        ClearUpdatePreview();
-        ShowSelectedProject();
+        if (!_updatingProjectItems) ShowSelectedProject();
     }
 
     private void ShowSelectedProject()
     {
-        _selectedProject = ProjectPicker.SelectedItem is ProjectListItem item && _projectsById.TryGetValue(item.Id, out var project)
+        var selectedProject = ProjectPicker.SelectedItem is ProjectListItem item && _projectsById.TryGetValue(item.Id, out var project)
             ? project
             : null;
+        if (_selectedProject?.Id != selectedProject?.Id) ClearUpdatePreview();
+        _selectedProject = selectedProject;
+        var context = _selectedProject?.ContextLabel ?? AccountOrganization.Text;
+        ProjectContext.Text = context;
+        ProjectContext.Visibility = context.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        AddressField.Visibility = _selectedProject is null ? Visibility.Collapsed : Visibility.Visible;
         AddressLabel.Text = _selectedProject?.Address ?? string.Empty;
         UpdateExportButtons();
     }
@@ -412,9 +485,11 @@ public partial class MainPane : UserControl
     private void UpdateExportButtons()
     {
         var idle = _pendingExport is null && _pendingImport is null && !_changingProjectLink;
-        ExportButton.IsEnabled = idle && _selectedProject is not null;
-        CreateProjectButton.IsEnabled = idle;
-        ApplyUpdateButton.IsEnabled = idle;
+        var canWrite = idle && _canWriteProjects && !_refreshingProjects;
+        ExportButton.IsEnabled = canWrite && _selectedProject is not null;
+        CreateProjectButton.IsEnabled = canWrite;
+        ApplyUpdateButton.IsEnabled = canWrite;
+        RefreshProjectsButton.IsEnabled = idle && !_refreshingProjects && _apiClient is not null;
         ImportButton.IsEnabled = idle && _selectedProject is not null;
         ImportButton.Content = _pendingImport is null ? "Import loads and airflows" : "Importing…";
         ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Preparing preview…" : "Preview update";
@@ -475,7 +550,8 @@ public partial class MainPane : UserControl
 
     private async void ApplyUpdateButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_pendingUpdate is not { } pending || _applyingUpdate || _changingProjectLink || _pendingExport is not null || _pendingImport is not null) return;
+        if (!_canWriteProjects || _refreshingProjects || _pendingUpdate is not { } pending ||
+            _applyingUpdate || _changingProjectLink || _pendingExport is not null || _pendingImport is not null) return;
 
         if (_exportBridge is null)
         {
@@ -541,7 +617,7 @@ public partial class MainPane : UserControl
 
     private void StartExport(SyncDirection direction, string? selectedProjectId, string? selectedProjectName = null)
     {
-        if (_pendingExport is not null || _pendingImport is not null || _changingProjectLink) return;
+        if (!_canWriteProjects || _refreshingProjects || _pendingExport is not null || _pendingImport is not null || _changingProjectLink) return;
 
         ClearExportCallout();
         if (_apiClient is not { } client || !_isLoggedIn)
@@ -596,7 +672,7 @@ public partial class MainPane : UserControl
         {
             if (result.LinkSaved && ReferenceEquals(export.Document, _activeDocument))
                 SetDocumentLink(result.CreatedProjectId, _hasActiveDocument, export.Document);
-            await RefreshProjectsAsync(result.CreatedProjectId, export.Document);
+            await RefreshProjectsAsync(updateAccount: false, result.CreatedProjectId, export.Document);
         }
     }
 
@@ -665,10 +741,7 @@ public partial class MainPane : UserControl
     {
         if (_exportBridge is null)
         {
-            ClearUpdatePreview();
-            LoginView.Visibility = Visibility.Collapsed;
-            MainView.Visibility = Visibility.Visible;
-            ShowProjects([new() { Id = "sample-project", Name = "Sample project · Linden Office", Address = "100 Linden Ave" }], selectedId: null);
+            ShowSampleProjects();
         }
 
         ShowExportCallout(CalloutIntent(result.Status), result.Message);

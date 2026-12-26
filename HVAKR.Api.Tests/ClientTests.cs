@@ -40,8 +40,9 @@ public class ClientTests
 
         var me = await client.GetMeAsync();
 
-        Assert.False(string.IsNullOrWhiteSpace(me.Id));
-        Assert.False(string.IsNullOrWhiteSpace(me.Email));
+        Assert.NotNull(me.User);
+        Assert.False(string.IsNullOrWhiteSpace(me.User.Id));
+        Assert.False(string.IsNullOrWhiteSpace(me.User.Email));
     }
 
     [Fact]
@@ -279,20 +280,48 @@ public class ClientTests
     }
 
     [Fact]
-    public async Task GetMeAsync_reads_the_user_from_the_me_response()
+    public async Task GetMeAsync_reads_the_user_memberships_and_plan()
     {
         var handler = new StubHttpMessageHandler(
-            """{"user":{"id":"user-a","email":"a@example.com","firstName":"Ada","lastName":"Lovelace"},"organizations":[]}""");
+            """
+            {
+              "user":{"id":"user-a","email":"a@example.com","firstName":"Ada","lastName":"Lovelace","license":"team"},
+              "organizations":[{"id":"org-a","name":"Linden Engineering","domain":"linden.example","role":7}],
+              "plan":{"license":"team","apiAccess":true}
+            }
+            """);
         using var http = new HttpClient(handler);
         var client = new Client(http, "test-token");
 
         var me = await client.GetMeAsync();
 
         Assert.Equal("/v0/me", handler.Requests.Single().RequestUri!.AbsolutePath);
-        Assert.Equal("user-a", me.Id);
-        Assert.Equal("a@example.com", me.Email);
-        Assert.Equal("Ada", me.FirstName);
-        Assert.Equal("Lovelace", me.LastName);
+        Assert.NotNull(me.User);
+        Assert.Equal("user-a", me.User.Id);
+        Assert.Equal("a@example.com", me.User.Email);
+        Assert.Equal("Ada", me.User.FirstName);
+        Assert.Equal("Lovelace", me.User.LastName);
+        Assert.Equal("team", me.User.License);
+        var organization = Assert.Single(me.Organizations);
+        Assert.Equal("org-a", organization.Id);
+        Assert.Equal("Linden Engineering", organization.Name);
+        Assert.Equal("linden.example", organization.Domain);
+        Assert.Equal(7, organization.Role);
+        Assert.NotNull(me.Plan);
+        Assert.Equal("team", me.Plan.License);
+        Assert.True(me.Plan.ApiAccess);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("""{"user":null}""")]
+    public async Task GetMeAsync_rejects_responses_without_a_user(string body)
+    {
+        using var http = new HttpClient(new StubHttpMessageHandler(body));
+        var client = new Client(http, "test-token");
+
+        await Assert.ThrowsAsync<JsonSerializationException>(client.GetMeAsync);
     }
 
     private sealed class StubHttpMessageHandler(System.Net.HttpStatusCode statusCode, params string[] responseBodies)

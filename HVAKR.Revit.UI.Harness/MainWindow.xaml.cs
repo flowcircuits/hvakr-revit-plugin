@@ -36,8 +36,15 @@ public partial class MainWindow : System.Windows.Window
         _pane.ShowSampleProjects();
     }
 
+    private void ReadOnlyButton_Click(object sender, RoutedEventArgs e)
+    {
+        _pane.SetDocumentLink("oak", hasActiveDocument: true);
+        _pane.ShowSampleProjects(readOnly: true);
+    }
+
     private void SamplePreviewButton_Click(object sender, RoutedEventArgs e)
     {
+        _pane.ShowSampleProjects();
         var preview = new RevitSyncResponse
         {
             Id = "sample-project",

@@ -14,6 +14,7 @@
             <Button Content="Sample links" Margin="0,4,0,0" Padding="8,4" Click="SampleLinksButton_Click"/>
             <Button Content="Missing link" Margin="12,4,0,0" Padding="8,4" Click="MissingLinkButton_Click"/>
             <Button Content="Sample import" Margin="0,4,0,0" Padding="8,4" Click="SampleImportButton_Click"/>
+            <Button Content="Read-only" Margin="12,4,0,0" Padding="8,4" Click="ReadOnlyButton_Click"/>
         </WrapPanel>
         <Grid x:Name="RootGrid" />
     </DockPanel>
