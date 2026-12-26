@@ -55,12 +55,14 @@ public sealed class Client(HttpClient httpClient, string apiKey)
         return projects;
     }
 
-    public async Task<MeUser> GetMeAsync()
+    public async Task<MeResponse> GetMeAsync()
     {
         using var response = await SendAsync(HttpMethod.Get, "/v0/me").ConfigureAwait(false);
         var content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-        return JsonConvert.DeserializeObject<MeResponse>(content)?.User
-            ?? throw new JsonSerializationException("The /me response was empty.");
+        var me = JsonConvert.DeserializeObject<MeResponse>(content);
+        return me?.User is not null
+            ? me
+            : throw new JsonSerializationException("The /me response was empty.");
     }
 
     public async Task<ProjectDetails?> GetProjectDetailsAsync(string projectId, bool expand = false)
