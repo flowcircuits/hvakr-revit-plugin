@@ -413,9 +413,9 @@ public partial class MainPane : UserControl
             : null;
         if (_selectedProject?.Id != selectedProject?.Id) ClearUpdatePreview();
         _selectedProject = selectedProject;
-        var context = _selectedProject?.ContextLabel ?? AccountOrganization.Text;
-        ProjectContext.Text = context;
-        ProjectContext.Visibility = context.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var context = _selectedProject?.ContextLabel;
+        ProjectContext.Text = context ?? string.Empty;
+        ProjectContext.Visibility = context is null ? Visibility.Collapsed : Visibility.Visible;
         AddressField.Visibility = _selectedProject is null ? Visibility.Collapsed : Visibility.Visible;
         AddressLabel.Text = _selectedProject?.Address ?? string.Empty;
         UpdateExportButtons();
