@@ -93,7 +93,10 @@ public class ImportHandler : IExternalEventHandler
     }
 
     private static ModelSpace Read(Document document, Space space) => new(
-        RevitSyncFormatting.FormatSpaceLabel(space.Number, space.Name),
+        space.Level is { } level
+            ? $"{RevitSyncFormatting.FormatSpaceLabel(space.Number, space.Name)} · {level.Name}"
+            : RevitSyncFormatting.FormatSpaceLabel(space.Number, space.Name),
+        space.Id.ToString(),
         LockedReason(document, space),
         Parameters.ToDictionary(entry => entry.Key, entry =>
         {
@@ -115,13 +118,20 @@ public class ImportHandler : IExternalEventHandler
         return null;
     }
 
-    private static Func<SpaceParameter, double, string> Formatter(Document document)
+    private static ValueFormatter Formatter(Document document)
     {
         var units = document.GetUnits();
-        var options = new FormatValueOptions { AppendUnitSymbol = true };
-        return (parameter, value) =>
+        return (parameter, value, precise) =>
         {
             var (_, spec, dataUnit) = Parameters[parameter];
+            var options = new FormatValueOptions { AppendUnitSymbol = true };
+            if (precise)
+            {
+                var fine = new FormatOptions(units.GetFormatOptions(spec));
+                var accuracy = fine.Accuracy / 1000;
+                if (fine.IsValidAccuracy(accuracy)) fine.Accuracy = accuracy;
+                options.SetFormatOptions(fine);
+            }
             return UnitFormatUtils.Format(units, spec, UnitUtils.ConvertToInternalUnits(value, dataUnit), false, options);
         };
     }

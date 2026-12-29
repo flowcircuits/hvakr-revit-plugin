@@ -8,11 +8,12 @@ public class SpaceImportPlanTests
     private static readonly string[] Names =
         ["Design Cooling Load", "Design Heating Load", "Specified Supply Airflow", "Specified Return Airflow", "Specified Exhaust Airflow"];
 
-    private static string Imperial(SpaceParameter parameter, double value) =>
-        parameter is SpaceParameter.CoolingLoad or SpaceParameter.HeatingLoad ? $"{value:0} Btu/h" : $"{value:0} CFM";
+    private static string Imperial(SpaceParameter parameter, double value, bool precise) =>
+        $"{value.ToString(precise ? "0.000" : "0", System.Globalization.CultureInfo.InvariantCulture)} {(parameter is SpaceParameter.CoolingLoad or SpaceParameter.HeatingLoad ? "Btu/h" : "CFM")}";
 
-    private static ModelSpace Space(string label, double?[] values, string? lockedReason = null, SpaceParameter? readOnly = null) =>
-        new(label, lockedReason, SpaceImportData.Parameters.ToDictionary(
+    private static ModelSpace Space(
+        string label, double?[] values, string? lockedReason = null, SpaceParameter? readOnly = null, string elementId = "1") =>
+        new(label, elementId, lockedReason, SpaceImportData.Parameters.ToDictionary(
             parameter => parameter,
             parameter => new ModelParameter(Names[(int)parameter], values[(int)parameter], parameter == readOnly)));
 
@@ -105,16 +106,55 @@ public class SpaceImportPlanTests
         };
         var formatted = new List<(SpaceParameter, double)>();
 
-        var plan = SpaceImportPlan.Create(data, model, (parameter, value) =>
+        var plan = SpaceImportPlan.Create(data, model, (parameter, value, precise) =>
         {
             formatted.Add((parameter, value));
-            return Imperial(parameter, value);
+            return Imperial(parameter, value, precise);
         });
 
         var write = Assert.Single(plan.Writes);
         Assert.Equal((SpaceParameter.HeatingLoad, 1000.0), (write.Parameter, write.Value));
-        Assert.Equal([(SpaceParameter.HeatingLoad, 999.0), (SpaceParameter.HeatingLoad, 1000.0)], formatted);
+        Assert.Equal(SpaceParameter.HeatingLoad, Assert.Single(formatted.Select(value => value.Item1).Distinct()));
+        Assert.Equal([999.0, 1000.0], formatted.Select(value => value.Item2).Distinct());
         Assert.Equal(2, plan.UnchangedCount);
+    }
+
+    [Fact]
+    public void A_change_smaller_than_the_display_accuracy_is_shown_precisely()
+    {
+        var data = Data(new() { ["uid-1"] = Linked(new(null, null, 300.4, 120, null)) });
+        var model = new Dictionary<string, ModelSpace> { ["uid-1"] = Space("101", [0, 0, 300, 100, 0]) };
+
+        var plan = SpaceImportPlan.Create(data, model, Imperial);
+
+        Assert.Equal(["300.000 CFM → 300.400 CFM", "100 CFM → 120 CFM"], Assert.Single(plan.Spaces).Values.Select(value => value.Change));
+        Assert.Equal(2, plan.Writes.Count);
+    }
+
+    [Fact]
+    public void Spaces_with_the_same_label_show_their_element_id()
+    {
+        var data = Data(new()
+        {
+            ["a"] = Linked(new(100, null, null, null, null)),
+            ["b"] = Linked(new(200, null, null, null, null)),
+            ["c"] = Linked(new(300, null, null, null, null)),
+        });
+        var model = new Dictionary<string, ModelSpace>
+        {
+            ["a"] = Space("101 — Electrical · Level 1", [0, 0, 0, 0, 0], elementId: "3101"),
+            ["b"] = Space("101 — Electrical · Level 1", [0, 0, 0, 0, 0], elementId: "3102"),
+            ["c"] = Space("101 — Electrical · Level 2", [0, 0, 0, 0, 0], elementId: "3201"),
+        };
+
+        var plan = SpaceImportPlan.Create(data, model, Imperial);
+
+        Assert.Equal(
+            ["101 — Electrical · Level 1 · ID 3101", "101 — Electrical · Level 1 · ID 3102", "101 — Electrical · Level 2"],
+            plan.Spaces.Select(space => space.Label));
+        Assert.Equal(
+            ["101 — Electrical · Level 1 · ID 3101", "101 — Electrical · Level 1 · ID 3102", "101 — Electrical · Level 2"],
+            plan.Writes.Select(write => write.SpaceLabel));
     }
 
     [Fact]

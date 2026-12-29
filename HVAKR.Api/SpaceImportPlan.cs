@@ -4,12 +4,18 @@ using System.Text;
 namespace HVAKR.Api;
 
 /// <summary>One MEP space of the open Revit model, read before anything is written.</summary>
+/// <param name="ElementId">The Revit element ID, shown only to tell apart spaces with the same label.</param>
 /// <param name="LockedReason">Why none of the space's parameters can be written now, such as another user borrowing it.</param>
-public sealed record ModelSpace(string Label, string? LockedReason, IReadOnlyDictionary<SpaceParameter, ModelParameter> Parameters);
+public sealed record ModelSpace(
+    string Label, string ElementId, string? LockedReason, IReadOnlyDictionary<SpaceParameter, ModelParameter> Parameters);
 
 /// <summary>One design parameter of a Revit MEP space.</summary>
 /// <param name="Value">The current value in data units (BTU/h, cfm), or null when the parameter has no value.</param>
 public sealed record ModelParameter(string Name, double? Value, bool IsReadOnly);
+
+/// <summary>Formats a data-unit value in the model's display units, with its unit symbol.</summary>
+/// <param name="precise">Show more decimals than the model's display accuracy, so a change smaller than it stays visible.</param>
+public delegate string ValueFormatter(SpaceParameter parameter, double value, bool precise);
 
 /// <summary>A parameter the import would change, or a value it keeps and why.</summary>
 public sealed record PlannedValue(string Name, string ExistingText, string? ProposedText, string? SkipReason)
@@ -82,10 +88,15 @@ public sealed class SpaceImportPlan
     public bool Matches(SpaceImportPlan reviewed) => _signature == reviewed._signature;
 
     /// <param name="model">The open model's MEP spaces by <c>UniqueId</c>. Spaces HVAKR has nothing for can be left out.</param>
-    /// <param name="format">Formats a data-unit value in the model's display units, with its unit symbol.</param>
-    public static SpaceImportPlan Create(
-        SpaceImportData data, IReadOnlyDictionary<string, ModelSpace> model, Func<SpaceParameter, double, string> format)
+    public static SpaceImportPlan Create(SpaceImportData data, IReadOnlyDictionary<string, ModelSpace> model, ValueFormatter format)
     {
+        var repeatedLabels = data.SpacesByRevitId.Keys
+            .Select(revitId => model.GetValueOrDefault(revitId)?.Label)
+            .OfType<string>()
+            .GroupBy(label => label)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet();
         var spaces = new List<PlannedSpace>();
         var writes = new List<PlannedWrite>();
         var signature = new StringBuilder();
@@ -101,7 +112,8 @@ public sealed class SpaceImportPlan
                 continue;
             }
 
-            signature.AppendLine(CultureInfo.InvariantCulture, $"{space.Label}|{space.LockedReason}");
+            var label = repeatedLabels.Contains(space.Label) ? $"{space.Label} · ID {space.ElementId}" : space.Label;
+            signature.AppendLine(CultureInfo.InvariantCulture, $"{label}|{space.LockedReason}");
             var values = new List<PlannedValue>();
             foreach (var parameter in SpaceImportData.Parameters)
             {
@@ -124,14 +136,16 @@ public sealed class SpaceImportPlan
                 else
                     skipReason = space.LockedReason ?? (current.IsReadOnly ? "Read-only in Revit." : null);
 
-                var existingText = current.Value is { } existing ? format(parameter, existing) : "Not set";
-                var proposedText = proposed is { } proposedValue ? format(parameter, proposedValue) : null;
+                var precise = current.Value is { } shown && proposed is { } shownProposed &&
+                    format(parameter, shown, false) == format(parameter, shownProposed, false);
+                var existingText = current.Value is { } existing ? format(parameter, existing, precise) : "Not set";
+                var proposedText = proposed is { } proposedValue ? format(parameter, proposedValue, precise) : null;
                 values.Add(new(current.Name, existingText, proposedText, skipReason));
                 if (skipReason is null && proposed is { } written)
-                    writes.Add(new(revitId, space.Label, current.Name, parameter, written));
+                    writes.Add(new(revitId, label, current.Name, parameter, written));
             }
 
-            if (values.Count > 0) spaces.Add(new(space.Label, linked.HvakrSpaceIds.Count, values));
+            if (values.Count > 0) spaces.Add(new(label, linked.HvakrSpaceIds.Count, values));
         }
 
         var notes = data.Notes(notInModel);

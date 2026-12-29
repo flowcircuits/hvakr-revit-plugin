@@ -40,20 +40,22 @@ public partial class MainWindow : System.Windows.Window
             UnlinkedSpaceCount: 2, UncalculatedSpaceCount: 1, CalculationErrorCount: 0, IncompleteLoadSpaceCount: 1);
         var model = new Dictionary<string, ModelSpace>
         {
-            ["office"] = SampleSpace("101 — Open office", null, 12000, 5800, 400, 360, 0),
-            ["conference"] = SampleSpace("204 — Conference room", null, 0, 0, 0, 0, 0),
-            ["restroom"] = SampleSpace("112 — Restroom", null, 800, 1000, 60, 0, 120),
-            ["storage"] = SampleSpace("108 — Storage", "Borrowed by Jordan in the central model.", 700, 1500, 40, 40, 0),
+            ["office"] = SampleSpace("101 — Open office · Level 1", null, 12000, 5800, 400, 360, 0),
+            ["conference"] = SampleSpace("204 — Conference room · Level 2", null, 0, 0, 0, 0, 0),
+            ["restroom"] = SampleSpace("112 — Restroom · Level 1", null, 800, 1000, 60, 0, 120),
+            ["storage"] = SampleSpace("108 — Storage · Level 1", "Borrowed by Jordan in the central model.", 700, 1500, 40, 40, 0),
         };
-        var plan = SpaceImportPlan.Create(data, model,
-            (parameter, value) => parameter is SpaceParameter.CoolingLoad or SpaceParameter.HeatingLoad ? $"{value:N0} Btu/h" : $"{value:N0} CFM");
+        var plan = SpaceImportPlan.Create(data, model, FormatSample);
 
         _pane.ShowSampleProjects();
         _pane.ShowImportPreview("linden", "Linden Office", plan);
     }
 
+    private static string FormatSample(SpaceParameter parameter, double value, bool precise) =>
+        $"{value.ToString(precise ? "N3" : "N0")} {(parameter is SpaceParameter.CoolingLoad or SpaceParameter.HeatingLoad ? "Btu/h" : "CFM")}";
+
     private static ModelSpace SampleSpace(string label, string? lockedReason, params double[] values) =>
-        new(label, lockedReason, SpaceImportData.Parameters.ToDictionary(
+        new(label, "0", lockedReason, SpaceImportData.Parameters.ToDictionary(
             parameter => parameter, parameter => new ModelParameter(ParameterNames[(int)parameter], values[(int)parameter], false)));
 
     private void SampleLinksButton_Click(object sender, RoutedEventArgs e)
