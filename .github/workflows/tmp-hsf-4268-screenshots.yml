@@ -1,0 +1,47 @@
+name: Temporary HSF-4268 screenshots
+
+on:
+  push:
+    branches:
+      - cody/hsf-4268-preview-revit-parameter-changes
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Build harnesses
+        run: |
+          git worktree add ../before origin/master
+          dotnet build HVAKR.Revit.UI.Harness/HVAKR.Revit.UI.Harness.csproj -c Debug
+          dotnet build ../before/HVAKR.Revit.UI.Harness/HVAKR.Revit.UI.Harness.csproj -c Debug
+
+      - name: Screenshots
+        shell: powershell
+        run: |
+          ./tmp-hsf-4268-screenshot.ps1 -Exe ../before/HVAKR.Revit.UI.Harness/bin/Debug/net8.0-windows/HVAKR.Revit.UI.Harness.exe -Out shots -Prefix before
+          ./tmp-hsf-4268-screenshot.ps1 -Exe HVAKR.Revit.UI.Harness/bin/Debug/net8.0-windows/HVAKR.Revit.UI.Harness.exe -Out shots -Prefix after
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots
+          path: shots
+          retention-days: 3
