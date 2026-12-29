@@ -36,7 +36,8 @@ public partial class MainPane : UserControl
     private string? _linkedProjectId;
     private bool _hasActiveDocument;
     private bool _changingProjectLink;
-    private Client? _pendingImport;
+    private (Client Client, string ProjectId, string ProjectName, object? Document, bool IsApply)? _pendingImport;
+    private ImportPreview? _importPreview;
 
     public MainPane() : this(new RevitExportBridge())
     {
@@ -79,6 +80,7 @@ public partial class MainPane : UserControl
         if (documentChanged)
         {
             ClearUpdatePreview();
+            ClearImportPreview();
             ClearExportCallout();
         }
         SelectDocumentProject(_selectedProject?.Id);
@@ -88,6 +90,7 @@ public partial class MainPane : UserControl
     {
         if (_exportBridge is not null) return;
         ClearUpdatePreview();
+        ClearImportPreview();
         ClearExportCallout();
         ProjectSearchBox.Clear();
         _isLoggedIn = true;
@@ -388,6 +391,7 @@ public partial class MainPane : UserControl
     private void Logout()
     {
         ClearUpdatePreview();
+        ClearImportPreview();
         _isLoggedIn = false;
         _canWriteProjects = false;
         _refreshingProjects = false;
@@ -412,7 +416,11 @@ public partial class MainPane : UserControl
         var selectedProject = ProjectPicker.SelectedItem is ProjectListItem item && _projectsById.TryGetValue(item.Id, out var project)
             ? project
             : null;
-        if (_selectedProject?.Id != selectedProject?.Id) ClearUpdatePreview();
+        if (_selectedProject?.Id != selectedProject?.Id)
+        {
+            ClearUpdatePreview();
+            ClearImportPreview();
+        }
         _selectedProject = selectedProject;
         var context = _selectedProject?.ContextLabel;
         ProjectContext.Text = context ?? string.Empty;
@@ -496,7 +504,10 @@ public partial class MainPane : UserControl
         ApplyUpdateButton.IsEnabled = canWrite;
         RefreshProjectsButton.IsEnabled = idle && !_refreshingProjects && _apiClient is not null;
         ImportButton.IsEnabled = idle && _selectedProject is not null;
-        ImportButton.Content = _pendingImport is null ? "Import loads and airflows" : "Importing…";
+        ImportButton.Content = _pendingImport is { IsApply: false } ? "Preparing preview…" : "Import loads and airflows";
+        ApplyImportButton.IsEnabled = idle;
+        ApplyImportButton.Content = _pendingImport is { IsApply: true } ? "Applying…" : "Apply to Revit";
+        CancelImportButton.IsEnabled = idle;
         ExportButton.Content = _pendingExport?.Direction == SyncDirection.Update ? "Preparing preview…" : "Preview update";
         CreateProjectButton.Content = _pendingExport?.Direction == SyncDirection.Create ? "Creating…" : "Create new HVAKR project";
         UpdateProjectLinkControls();
@@ -638,6 +649,7 @@ public partial class MainPane : UserControl
         }
 
         ClearUpdatePreview();
+        ClearImportPreview();
         _pendingExport = (client, direction, _activeDocument);
         UpdateExportButtons();
         _exportBridge.ApiClient = client;
@@ -686,7 +698,7 @@ public partial class MainPane : UserControl
         if (_pendingExport is not null || _pendingImport is not null || _changingProjectLink) return;
 
         ClearExportCallout();
-        if (_selectedProject is not { } project)
+        if (_selectedProject is not { } project || ProjectPicker.SelectedItem is not ProjectListItem item)
         {
             ShowExportCallout("Warning", "Please select a project first.");
             return;
@@ -698,27 +710,59 @@ public partial class MainPane : UserControl
             return;
         }
 
-        if (_exportBridge is null)
+        if (_exportBridge is not { } bridge)
         {
             ShowExportCallout("Info", "Import requires the HVAKR pane to be running inside Revit.");
             return;
         }
 
         ClearUpdatePreview();
+        ClearImportPreview();
+        await RunImportAsync(bridge, client, project.Id, item.Name, reviewedPlan: null);
+    }
+
+    private async void ApplyImportButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_importPreview is not { } preview || _pendingExport is not null || _pendingImport is not null || _changingProjectLink) return;
+
+        if (_exportBridge is not { } bridge)
+        {
+            ClearImportPreview();
+            MessageBox.Show("Sample import confirmed. The Revit model was not changed.", "HVAKR",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_apiClient is not { } client || _selectedProject?.Id != preview.ProjectId || !ReferenceEquals(preview.Document, _activeDocument))
+        {
+            ClearImportPreview();
+            return;
+        }
+
+        ClearExportCallout();
+        await RunImportAsync(bridge, client, preview.ProjectId, preview.ProjectName, preview.Plan);
+    }
+
+    private void CancelImportButton_Click(object sender, RoutedEventArgs e) => ClearImportPreview();
+
+    /// <summary>
+    /// Fetches HVAKR's results and asks Revit to preview them, or, with <paramref name="reviewedPlan"/>, to write them
+    /// if they and the model still match what the engineer reviewed. Fetching again at apply rechecks access and split membership.
+    /// </summary>
+    private async Task RunImportAsync(IExportBridge bridge, Client client, string projectId, string projectName, SpaceImportPlan? reviewedPlan)
+    {
         var document = _activeDocument;
-        _pendingImport = client;
+        _pendingImport = (client, projectId, projectName, document, reviewedPlan is not null);
         UpdateExportButtons();
         try
         {
-            var data = await client.GetSpaceImportDataAsync(project.Id);
+            var data = await client.GetSpaceImportDataAsync(projectId);
             // Logged out, or another project was selected, while the results loaded.
-            if (client == _apiClient && _selectedProject?.Id == project.Id)
+            if (client == _apiClient && _selectedProject?.Id == projectId)
             {
                 if (!ReferenceEquals(document, _activeDocument))
-                    ShowExportCallout("Warning", "The active Revit model changed. Try again in the intended model.");
-                else if (data.ResultsByRevitId.Count == 0)
-                    ShowExportCallout("Warning", data.Describe(0, 0, new Dictionary<string, int>()).Message);
-                else if (_exportBridge.RaiseImport(document, data))
+                    ShowExportCallout("Warning", "The active Revit model changed. Nothing was imported. Try again in the intended model.");
+                else if (bridge.RaiseImport(document, data, reviewedPlan))
                     return; // CompleteImport ends the pending state.
                 else
                     ShowExportCallout("Danger", "Revit couldn't start the import. Try again.");
@@ -727,29 +771,66 @@ public partial class MainPane : UserControl
         catch (Exception ex)
         {
             Logger.LogError("HVAKR → Revit import failed", ex);
-            if (client == _apiClient) ShowExportCallout("Danger", $"Import failed: {ex.Message}");
+            if (client == _apiClient) ShowExportCallout("Danger", $"Import failed: {ex.Message}\nNothing was imported.");
         }
 
         _pendingImport = null;
+        if (reviewedPlan is not null) ClearImportPreview();
         UpdateExportButtons();
     }
 
-    private void CompleteImport(ExportResult result)
+    private void CompleteImport(ImportResult result)
     {
-        var client = _pendingImport;
+        var pending = _pendingImport;
         _pendingImport = null;
         UpdateExportButtons();
-        if (client is not null && client == _apiClient) ShowImportResult(result);
-    }
+        if (pending is not { } import || import.Client != _apiClient) return;
 
-    public void ShowImportResult(ExportResult result)
-    {
-        if (_exportBridge is null)
+        if (import.IsApply) ClearImportPreview();
+        if (result.Preview is { } plan)
         {
-            ShowSampleProjects();
+            if (ReferenceEquals(import.Document, _activeDocument) && _selectedProject?.Id == import.ProjectId)
+                ShowImportPreview(import.ProjectId, import.ProjectName, plan);
+            return;
         }
 
         ShowExportCallout(CalloutIntent(result.Status), result.Message);
+    }
+
+    public void ShowImportPreview(string projectId, string projectName, SpaceImportPlan plan)
+    {
+        _importPreview = new(projectId, projectName, _activeDocument, plan);
+        ImportPreviewProjectName.Text = projectName;
+        ImportPreviewSummary.Text = plan.Summary;
+        ImportPreviewSpaces.ItemsSource = plan.Spaces;
+        ImportPreviewSpacesScroller.Visibility = plan.Spaces.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ImportPreviewNotes.Text = string.Join("\n", plan.Notes);
+        ImportPreviewNotes.Visibility = plan.Notes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ApplyImportButton.Visibility = plan.Writes.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CancelImportButton.Content = plan.Writes.Count > 0 ? "Cancel" : "Close";
+
+        if (_exportBridge is null)
+        {
+            LoginView.Visibility = Visibility.Collapsed;
+            MainView.Visibility = Visibility.Visible;
+            DetailsPanel.Visibility = Visibility.Collapsed;
+        }
+
+        ImportPreviewPanel.Visibility = Visibility.Visible;
+        Dispatcher.InvokeAsync(() => ImportPreviewPanel.BringIntoView(), DispatcherPriority.Loaded);
+    }
+
+    private void ClearImportPreview()
+    {
+        if (_importPreview is null) return;
+        _importPreview = null;
+        ImportPreviewPanel.Visibility = Visibility.Collapsed;
+        ImportPreviewSpaces.ItemsSource = null;
+        if (_exportBridge is null)
+        {
+            DetailsPanel.Visibility = Visibility.Visible;
+            UpdateLoggedInState();
+        }
     }
 
     private static string CalloutIntent(ExportStatus status) => status switch
@@ -785,6 +866,8 @@ public partial class MainPane : UserControl
 
     private void DismissExportCalloutButton_Click(object sender, RoutedEventArgs e) => ClearExportCallout();
 
+    private sealed record ImportPreview(string ProjectId, string ProjectName, object? Document, SpaceImportPlan Plan);
+
     private interface IExportBridge
     {
         Client? ApiClient { get; set; }
@@ -795,8 +878,8 @@ public partial class MainPane : UserControl
         event Action<object?, ProjectLinkResult>? ProjectLinkCompleted;
         bool Raise(object? document);
         bool RaiseProjectLink(object? document, string? projectId);
-        event Action<ExportResult>? ImportCompleted;
-        bool RaiseImport(object? document, SpaceImportData data);
+        event Action<ImportResult>? ImportCompleted;
+        bool RaiseImport(object? document, SpaceImportData data, SpaceImportPlan? reviewedPlan);
     }
 
     private sealed class RevitExportBridge : IExportBridge
@@ -864,16 +947,17 @@ public partial class MainPane : UserControl
             return _projectLinkEvent.Raise() == ExternalEventRequest.Accepted;
         }
 
-        public event Action<ExportResult>? ImportCompleted
+        public event Action<ImportResult>? ImportCompleted
         {
             add => _importHandler.Completed += value;
             remove => _importHandler.Completed -= value;
         }
 
-        public bool RaiseImport(object? document, SpaceImportData data)
+        public bool RaiseImport(object? document, SpaceImportData data, SpaceImportPlan? reviewedPlan)
         {
             _importHandler.ExpectedDocument = (Autodesk.Revit.DB.Document?)document;
             _importHandler.Data = data;
+            _importHandler.ReviewedPlan = reviewedPlan;
             return _importEvent.Raise() == ExternalEventRequest.Accepted;
         }
     }

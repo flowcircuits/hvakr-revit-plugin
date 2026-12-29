@@ -550,7 +550,7 @@
                                         Click="CreateProjectButton_Click"/>
                                 <Button x:Name="ImportButton" Content="Import loads and airflows" Tag="{StaticResource IconImport}"
                                         Margin="0,8,0,0" Click="ImportButton_Click"
-                                        ToolTip="Write HVAKR's calculated loads and airflows into this model's MEP spaces"/>
+                                        ToolTip="Preview HVAKR's calculated loads and airflows before writing them into this model's MEP spaces"/>
                                 <Border x:Name="ExportCallout" Margin="0,12,0,0" Padding="8" CornerRadius="4" Visibility="Collapsed">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -608,6 +608,74 @@
                                 </Button>
                                 <Button x:Name="CancelPreviewButton" Style="{StaticResource DefaultButton}" Content="Cancel"
                                         Margin="0,8,0,0" Click="CancelPreviewButton_Click"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="ImportPreviewPanel" Style="{StaticResource Section}" Margin="12,0,12,12" Visibility="Collapsed">
+                        <StackPanel>
+                            <Border Style="{StaticResource SectionHeader}">
+                                <TextBlock Text="Review import" Style="{StaticResource SectionTitle}"/>
+                            </Border>
+                            <StackPanel Margin="16">
+                                <TextBlock x:Name="ImportPreviewProjectName" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="ImportPreviewSummary" TextWrapping="Wrap" Margin="0,4,0,0"
+                                           Foreground="{DynamicResource MutedTextBrush}"/>
+                                <ScrollViewer x:Name="ImportPreviewSpacesScroller" MaxHeight="320" Margin="0,8,0,0"
+                                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                    <ItemsControl x:Name="ImportPreviewSpaces" AutomationProperties.Name="Parameter changes">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,1,0,0" Padding="0,8">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                                        <TextBlock Text="{Binding SplitNote}" FontSize="12" TextWrapping="Wrap"
+                                                                   Foreground="{DynamicResource MutedTextBrush}">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding SplitNote}" Value="{x:Null}">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                        <ItemsControl ItemsSource="{Binding Values}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <StackPanel Margin="0,6,0,0">
+                                                                        <TextBlock Text="{Binding Name}" FontSize="12" TextWrapping="Wrap"
+                                                                                   Foreground="{DynamicResource MutedTextBrush}"/>
+                                                                        <TextBlock Text="{Binding Change}" TextWrapping="Wrap"/>
+                                                                        <TextBlock Text="{Binding SkipReason}" FontSize="12" TextWrapping="Wrap"
+                                                                                   Foreground="{DynamicResource CalloutWarningText}">
+                                                                            <TextBlock.Style>
+                                                                                <Style TargetType="TextBlock">
+                                                                                    <Style.Triggers>
+                                                                                        <DataTrigger Binding="{Binding IsWrite}" Value="True">
+                                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                                        </DataTrigger>
+                                                                                    </Style.Triggers>
+                                                                                </Style>
+                                                                            </TextBlock.Style>
+                                                                        </TextBlock>
+                                                                    </StackPanel>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <TextBlock x:Name="ImportPreviewNotes" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0"
+                                           Foreground="{DynamicResource MutedTextBrush}" Visibility="Collapsed"/>
+                                <Button x:Name="ApplyImportButton" Content="Apply to Revit" Style="{StaticResource PrimaryButton}"
+                                        Margin="0,12,0,0" Click="ApplyImportButton_Click"
+                                        ToolTip="Write the changes above in one Revit transaction. Use Undo in Revit to revert."/>
+                                <Button x:Name="CancelImportButton" Style="{StaticResource DefaultButton}" Content="Cancel"
+                                        Margin="0,8,0,0" Click="CancelImportButton_Click"/>
                             </StackPanel>
                         </StackPanel>
                     </Border>

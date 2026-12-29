@@ -2,12 +2,52 @@ using HVAKR.Api.Models;
 
 namespace HVAKR.Api;
 
+/// <summary>The MEP space design parameters the import writes.</summary>
+public enum SpaceParameter
+{
+    CoolingLoad,
+    HeatingLoad,
+    SupplyAirflow,
+    ReturnAirflow,
+    ExhaustAirflow,
+}
+
+/// <summary>Why HVAKR has no value to import for one parameter of a Revit space.</summary>
+public enum ValueSkip
+{
+    /// <summary>HVAKR flags the load, or the load an airflow depends on, as incomplete.</summary>
+    IncompleteLoad,
+
+    /// <summary>The Revit space is split in HVAKR and only some of its parts have a result.</summary>
+    PartialSplit,
+}
+
 /// <summary>Calculated results for one Revit space. A null value leaves the Revit parameter as it is.</summary>
 public sealed record SpaceResults(
-    double? CoolingLoadBtuh, double? HeatingLoadBtuh, double? SupplyCfm, double? ReturnCfm, double? ExhaustCfm);
+    double? CoolingLoadBtuh, double? HeatingLoadBtuh, double? SupplyCfm, double? ReturnCfm, double? ExhaustCfm)
+{
+    public static readonly SpaceResults None = new(null, null, null, null, null);
+
+    public double? Get(SpaceParameter parameter) => parameter switch
+    {
+        SpaceParameter.CoolingLoad => CoolingLoadBtuh,
+        SpaceParameter.HeatingLoad => HeatingLoadBtuh,
+        SpaceParameter.SupplyAirflow => SupplyCfm,
+        SpaceParameter.ReturnAirflow => ReturnCfm,
+        SpaceParameter.ExhaustAirflow => ExhaustCfm,
+        _ => throw new ArgumentOutOfRangeException(nameof(parameter), parameter, null),
+    };
+}
+
+/// <summary>What HVAKR has for one Revit space.</summary>
+/// <param name="HvakrSpaceIds">The HVAKR spaces linked to the Revit space. More than one means it is split in HVAKR.</param>
+/// <param name="Results">The values to import, added together over the parts of a split space.</param>
+/// <param name="Skipped">The parameters with no value to import, and why.</param>
+public sealed record LinkedRevitSpace(
+    IReadOnlyList<string> HvakrSpaceIds, SpaceResults Results, IReadOnlyDictionary<SpaceParameter, ValueSkip> Skipped);
 
 public sealed record SpaceImportData(
-    IReadOnlyDictionary<string, SpaceResults> ResultsByRevitId,
+    IReadOnlyDictionary<string, LinkedRevitSpace> SpacesByRevitId,
     int UnlinkedSpaceCount,
     int UncalculatedSpaceCount,
     int CalculationErrorCount,
@@ -15,6 +55,8 @@ public sealed record SpaceImportData(
     int IncompleteLoadSpaceCount = 0,
     bool HasLoadInputErrors = false)
 {
+    public static readonly SpaceParameter[] Parameters = Enum.GetValues<SpaceParameter>();
+
     // While one of these fails, HVAKR can't check any load for completeness.
     private static readonly string[] LoadInputChecks =
     [
@@ -62,14 +104,24 @@ public sealed record SpaceImportData(
                     break;
             }
         }
-        var results = new Dictionary<string, SpaceResults>();
+
+        bool IsIncomplete(string id, SpaceParameter parameter) => parameter switch
+        {
+            SpaceParameter.CoolingLoad => incompleteCooling.Contains(id),
+            SpaceParameter.HeatingLoad => incompleteHeating.Contains(id),
+            SpaceParameter.SupplyAirflow or SpaceParameter.ReturnAirflow => incompleteCooling.Contains(id) || incompleteHeating.Contains(id),
+            _ => false,
+        };
+
+        var spaces = new Dictionary<string, LinkedRevitSpace>();
         var uncalculated = 0;
         var partial = 0;
         var incomplete = 0;
 
         foreach (var group in linked.GroupBy(space => space.Value.RevitId!, space => space.Key))
         {
-            var parts = group.Select(id =>
+            var ids = group.ToList();
+            var parts = ids.Select(id =>
             {
                 var cooling = loads.Spaces.GetValueOrDefault(id)?.Cooling?.Peak.WithPlenum.Loads.Total;
                 var heating = loads.SpaceHeatingLoads.GetValueOrDefault(id)?.Total;
@@ -77,75 +129,66 @@ public sealed record SpaceImportData(
                 // HVAKR reports all-zero airflows for a space it has nothing to calculate from.
                 if (cooling is null && heating is null && design is { Supply: 0, Return: 0, Exhaust: 0 })
                     design = null;
-                var exhaust = design?.Exhaust;
-                if (incompleteCooling.Contains(id)) cooling = null;
-                if (incompleteHeating.Contains(id)) heating = null;
-                if (incompleteCooling.Contains(id) || incompleteHeating.Contains(id)) design = null;
-                return new SpaceResults(cooling, heating, design?.Supply, design?.Return, exhaust);
+                var results = new SpaceResults(cooling, heating, design?.Supply, design?.Return, design?.Exhaust);
+                return (Id: id, Results: results);
             }).ToList();
+
             var isPartial = false;
-            double? Total(Func<SpaceResults, double?> value)
+            var skipped = new Dictionary<SpaceParameter, ValueSkip>();
+            double? Total(SpaceParameter parameter)
             {
-                var present = parts.Select(value).OfType<double>().ToList();
+                var present = parts.Where(part => !IsIncomplete(part.Id, parameter))
+                    .Select(part => part.Results.Get(parameter)).OfType<double>().ToList();
                 if (present.Count == parts.Count) return present.Sum();
                 isPartial |= present.Count > 0;
+                if (parts.Any(part => IsIncomplete(part.Id, parameter)))
+                    skipped[parameter] = ValueSkip.IncompleteLoad;
+                else if (present.Count > 0)
+                    skipped[parameter] = ValueSkip.PartialSplit;
                 return null;
             }
 
-            var result = new SpaceResults(Total(p => p.CoolingLoadBtuh), Total(p => p.HeatingLoadBtuh),
-                Total(p => p.SupplyCfm), Total(p => p.ReturnCfm), Total(p => p.ExhaustCfm));
-            var isIncomplete = group.Any(id => incompleteCooling.Contains(id) || incompleteHeating.Contains(id));
+            var result = new SpaceResults(Total(SpaceParameter.CoolingLoad), Total(SpaceParameter.HeatingLoad),
+                Total(SpaceParameter.SupplyAirflow), Total(SpaceParameter.ReturnAirflow), Total(SpaceParameter.ExhaustAirflow));
+            var isIncomplete = ids.Any(id => incompleteCooling.Contains(id) || incompleteHeating.Contains(id));
             if (isIncomplete) incomplete++;
             else if (isPartial) partial++;
 
             // Writing only zero airflows would erase values already in the model.
-            if (result is not { CoolingLoadBtuh: null, HeatingLoadBtuh: null, SupplyCfm: null or 0, ReturnCfm: null or 0, ExhaustCfm: null or 0 })
-                results.Add(group.Key, result);
+            var hasValues = result is not { CoolingLoadBtuh: null, HeatingLoadBtuh: null, SupplyCfm: null or 0, ReturnCfm: null or 0, ExhaustCfm: null or 0 };
+            if (hasValues || skipped.Count > 0)
+                spaces.Add(group.Key, new(ids, hasValues ? result : SpaceResults.None, skipped));
             else if (!isPartial && !isIncomplete)
                 uncalculated++;
         }
 
-        return new(results, project.Spaces.Count - linked.Count, uncalculated, calculations.Errors.Count, partial, incomplete,
+        return new(spaces, project.Spaces.Count - linked.Count, uncalculated, calculations.Errors.Count, partial, incomplete,
             calculations.Findings.Any(f => LoadInputChecks.Contains(f.Check)));
     }
 
-    /// <summary>The pane message for an import that wrote <paramref name="updatedCount"/> Revit spaces.</summary>
-    /// <param name="updatedCount">Revit spaces that received at least one value.</param>
-    /// <param name="notInModelCount">Results whose revitId is not an MEP space of the open model.</param>
-    /// <param name="rejected">Parameter name and the number of spaces where Revit did not accept a value.</param>
-    public (bool IsComplete, string Message) Describe(
-        int updatedCount, int notInModelCount, IReadOnlyDictionary<string, int> rejected)
+    /// <summary>What the import leaves out for the project as a whole, one line each.</summary>
+    /// <param name="notInModelCount">Linked spaces whose revitId is not an MEP space of the open model.</param>
+    public IReadOnlyList<string> Notes(int notInModelCount)
     {
-        var lines = new List<string>
-        {
-            updatedCount > 0
-                ? $"Imported loads and airflows into {Spaces(updatedCount, "MEP space")}. Use Undo in Revit to revert."
-                : "Nothing was imported.",
-        };
-
-        if (ResultsByRevitId.Count == 0 && UncalculatedSpaceCount == 0 && PartialSpaceCount == 0 && IncompleteLoadSpaceCount == 0)
+        var lines = new List<string>();
+        if (SpacesByRevitId.Count == 0 && UncalculatedSpaceCount == 0)
             lines.Add("No spaces in this HVAKR project are linked to Revit. Send this model to HVAKR first.");
         else if (UnlinkedSpaceCount > 0)
-            lines.Add($"Not linked to Revit: {Spaces(UnlinkedSpaceCount, "HVAKR space")}.");
+            lines.Add($"Not linked to Revit: {Count(UnlinkedSpaceCount, "HVAKR space")}.");
         if (notInModelCount > 0)
-            lines.Add($"No MEP space in this model for {Spaces(notInModelCount, "linked space")}. Rooms and linked-model spaces can't be written.");
+            lines.Add($"No MEP space in this model for {Count(notInModelCount, "linked space")}. Rooms and linked-model spaces can't be written.");
         if (UncalculatedSpaceCount > 0)
-            lines.Add($"No calculated results yet for {Spaces(UncalculatedSpaceCount, "space")}.");
+            lines.Add($"No calculated results yet for {Count(UncalculatedSpaceCount, "space")}.");
         if (PartialSpaceCount > 0)
-            lines.Add($"Kept existing values on {Spaces(PartialSpaceCount, "space")} split in HVAKR, where not every part has results.");
+            lines.Add($"Kept existing values on {Count(PartialSpaceCount, "space")} split in HVAKR, where not every part has results.");
         if (IncompleteLoadSpaceCount > 0)
-            lines.Add($"Skipped incomplete HVAKR loads and their airflows on {Spaces(IncompleteLoadSpaceCount, "space")}.");
+            lines.Add($"Skipped incomplete HVAKR loads and their airflows on {Count(IncompleteLoadSpaceCount, "space")}.");
         if (HasLoadInputErrors)
             lines.Add("HVAKR has errors in its load inputs, so some loads may be incomplete. Check Diagnostics in HVAKR.");
-        lines.AddRange(rejected.Select(parameter =>
-            $"Revit didn't accept {parameter.Key} on {Spaces(parameter.Value, "space")}."));
         if (CalculationErrorCount > 0)
-            lines.Add($"HVAKR reported {CalculationErrorCount} calculation error{(CalculationErrorCount == 1 ? "" : "s")}. Check the project before using these values.");
-
-        var isComplete = updatedCount > 0 && notInModelCount == 0 && UncalculatedSpaceCount == 0
-            && PartialSpaceCount == 0 && IncompleteLoadSpaceCount == 0 && !HasLoadInputErrors && rejected.Count == 0 && CalculationErrorCount == 0;
-        return (isComplete, string.Join("\n", lines));
+            lines.Add($"HVAKR reported {Count(CalculationErrorCount, "calculation error")}. Check the project before using these values.");
+        return lines;
     }
 
-    private static string Spaces(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
+    internal static string Count(int count, string noun) => $"{count} {noun}{(count == 1 ? "" : "s")}";
 }
