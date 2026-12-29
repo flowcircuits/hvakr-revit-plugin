@@ -29,6 +29,16 @@ $transform.Move(0, 0)
 $transform.Resize(380, 760)
 (Find "Sample import").GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Shot "$Prefix-light.png"
+$all = $win.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::IsScrollPatternAvailableProperty, $true)))
+Write-Host "Scrollables: $($all.Count)"
+if ($all.Count -gt 1) {
+    $inner = $all[$all.Count - 1].GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+    if ($inner.Current.VerticallyScrollable) {
+        $inner.SetScrollPercent(-1, 100)
+        Shot "$Prefix-light-list-bottom.png"
+        $inner.SetScrollPercent(-1, 0)
+    }
+}
 $scrollable = $win.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::IsScrollPatternAvailableProperty, $true)))
 if ($scrollable) {
     $scroll = $scrollable.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
