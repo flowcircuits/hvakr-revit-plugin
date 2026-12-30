@@ -41,8 +41,6 @@ public class SpaceImportTests
         }
         """;
 
-    private static readonly Dictionary<string, int> NoRejections = new();
-
     [Fact]
     public async Task Results_are_matched_by_revit_id_and_split_spaces_are_added_together()
     {
@@ -54,9 +52,10 @@ public class SpaceImportTests
         Assert.Equal(
             ["/v0/projects/p?expand=spaces", "/v0/projects/p/calculations?include=loads,airflows"],
             handler.Requests);
-        Assert.Equal(["uid-1", "uid-2"], data.ResultsByRevitId.Keys.Order());
-        Assert.Equal(new SpaceResults(1500.5, 1000, 300, 270, 0), data.ResultsByRevitId["uid-1"]);
-        Assert.Equal(new SpaceResults(null, null, 0, 0, 70), data.ResultsByRevitId["uid-2"]);
+        Assert.Equal(["uid-1", "uid-2"], data.SpacesByRevitId.Keys.Order());
+        Assert.Equal(new SpaceResults(1500.5, 1000, 300, 270, 0), data.SpacesByRevitId["uid-1"].Results);
+        Assert.Equal(["a", "b"], data.SpacesByRevitId["uid-1"].HvakrSpaceIds);
+        Assert.Equal(new SpaceResults(null, null, 0, 0, 70), data.SpacesByRevitId["uid-2"].Results);
         Assert.Equal(1, data.UnlinkedSpaceCount);
         Assert.Equal(1, data.UncalculatedSpaceCount);
         Assert.Equal(1, data.CalculationErrorCount);
@@ -93,12 +92,16 @@ public class SpaceImportTests
 
         var data = SpaceImportData.Create(project, calculations);
 
-        Assert.Equal(new SpaceResults(null, 1000, 300, 270, 0), Assert.Single(data.ResultsByRevitId).Value);
+        Assert.Equal(new SpaceResults(null, 1000, 300, 270, 0), data.SpacesByRevitId["uid-1"].Results);
+        Assert.Equal(ValueSkip.PartialSplit, Assert.Single(data.SpacesByRevitId["uid-1"].Skipped).Value);
+        Assert.Equal(SpaceResults.None, data.SpacesByRevitId["uid-2"].Results);
+        Assert.Equal(
+            SpaceImportData.Parameters,
+            data.SpacesByRevitId["uid-2"].Skipped.Keys.Order());
+        Assert.All(data.SpacesByRevitId["uid-2"].Skipped.Values, skip => Assert.Equal(ValueSkip.PartialSplit, skip));
         Assert.Equal(2, data.PartialSpaceCount);
         Assert.Equal(0, data.UncalculatedSpaceCount);
-        var (isComplete, message) = data.Describe(1, 0, NoRejections);
-        Assert.False(isComplete);
-        Assert.Contains("Kept existing values on 2 spaces split in HVAKR", message);
+        Assert.Contains("Kept existing values on 2 spaces split in HVAKR, where not every part has results.", data.Notes(0));
     }
 
     [Fact]
@@ -130,13 +133,16 @@ public class SpaceImportTests
 
         var data = SpaceImportData.Create(project, calculations);
 
-        Assert.Equal(new SpaceResults(null, 700, null, null, 60), data.ResultsByRevitId["uid-1"]);
-        Assert.Equal(new SpaceResults(900, 300, 100, 90, 0), data.ResultsByRevitId["uid-2"]);
+        Assert.Equal(new SpaceResults(null, 700, null, null, 60), data.SpacesByRevitId["uid-1"].Results);
+        Assert.Equal(
+            [SpaceParameter.CoolingLoad, SpaceParameter.SupplyAirflow, SpaceParameter.ReturnAirflow],
+            data.SpacesByRevitId["uid-1"].Skipped.Keys.Order());
+        Assert.All(data.SpacesByRevitId["uid-1"].Skipped.Values, skip => Assert.Equal(ValueSkip.IncompleteLoad, skip));
+        Assert.Equal(new SpaceResults(900, 300, 100, 90, 0), data.SpacesByRevitId["uid-2"].Results);
+        Assert.Empty(data.SpacesByRevitId["uid-2"].Skipped);
         Assert.Equal(1, data.IncompleteLoadSpaceCount);
         Assert.Equal(0, data.PartialSpaceCount);
-        var (isComplete, message) = data.Describe(2, 0, NoRejections);
-        Assert.False(isComplete);
-        Assert.Contains("Skipped incomplete HVAKR loads and their airflows on 1 space.", message);
+        Assert.Contains("Skipped incomplete HVAKR loads and their airflows on 1 space.", data.Notes(0));
     }
 
     [Fact]
@@ -160,11 +166,10 @@ public class SpaceImportTests
 
         var data = SpaceImportData.Create(project, calculations);
 
-        Assert.Equal(new SpaceResults(null, 700, null, null, 60), data.ResultsByRevitId["uid-1"]);
-        var (isComplete, message) = data.Describe(1, 0, NoRejections);
-        Assert.False(isComplete);
-        Assert.Contains("Skipped incomplete HVAKR loads and their airflows on 1 space.", message);
-        Assert.Contains("HVAKR has errors in its load inputs", message);
+        Assert.Equal(new SpaceResults(null, 700, null, null, 60), data.SpacesByRevitId["uid-1"].Results);
+        var notes = data.Notes(0);
+        Assert.Contains("Skipped incomplete HVAKR loads and their airflows on 1 space.", notes);
+        Assert.Contains(notes, note => note.StartsWith("HVAKR has errors in its load inputs"));
     }
 
     private static T Deserialize<T>(string json) => Newtonsoft.Json.JsonConvert.DeserializeObject<T>(json)!;
@@ -179,42 +184,38 @@ public class SpaceImportTests
     }
 
     [Fact]
-    public void A_complete_import_reports_only_the_count()
+    public void A_complete_import_has_no_notes()
     {
-        var data = new SpaceImportData(new Dictionary<string, SpaceResults> { ["uid"] = new(1, 1, 1, 1, 1) }, 0, 0, 0);
+        var data = new SpaceImportData(new Dictionary<string, LinkedRevitSpace> { ["uid"] = Linked(new(1, 1, 1, 1, 1)) }, 0, 0, 0);
 
-        var (isComplete, message) = data.Describe(1, 0, NoRejections);
-
-        Assert.True(isComplete);
-        Assert.Equal("Imported loads and airflows into 1 MEP space. Use Undo in Revit to revert.", message);
+        Assert.Empty(data.Notes(0));
     }
 
     [Fact]
     public void A_partial_import_explains_what_was_left_out()
     {
-        var data = new SpaceImportData(new Dictionary<string, SpaceResults> { ["uid"] = new(1, 1, 1, 1, 1) }, 2, 1, 1);
+        var data = new SpaceImportData(new Dictionary<string, LinkedRevitSpace> { ["uid"] = Linked(new(1, 1, 1, 1, 1)) }, 2, 1, 1);
 
-        var (isComplete, message) = data.Describe(3, 4, new Dictionary<string, int> { ["Specified Return Airflow"] = 2 });
-
-        Assert.False(isComplete);
-        Assert.Contains("Not linked to Revit: 2 HVAKR spaces.", message);
-        Assert.Contains("No MEP space in this model for 4 linked spaces.", message);
-        Assert.Contains("No calculated results yet for 1 space.", message);
-        Assert.Contains("Revit didn't accept Specified Return Airflow on 2 spaces.", message);
-        Assert.Contains("HVAKR reported 1 calculation error.", message);
+        Assert.Equal(
+            [
+                "Not linked to Revit: 2 HVAKR spaces.",
+                "No MEP space in this model for 4 linked spaces. Rooms and linked-model spaces can't be written.",
+                "No calculated results yet for 1 space.",
+                "HVAKR reported 1 calculation error. Check the project before using these values.",
+            ],
+            data.Notes(4));
     }
 
     [Fact]
     public void A_project_without_linked_spaces_says_to_send_the_model_first()
     {
-        var data = new SpaceImportData(new Dictionary<string, SpaceResults>(), 5, 0, 0);
+        var data = new SpaceImportData(new Dictionary<string, LinkedRevitSpace>(), 5, 0, 0);
 
-        var (isComplete, message) = data.Describe(0, 0, NoRejections);
-
-        Assert.False(isComplete);
-        Assert.StartsWith("Nothing was imported.", message);
-        Assert.Contains("Send this model to HVAKR first.", message);
+        Assert.Equal(["No spaces in this HVAKR project are linked to Revit. Send this model to HVAKR first."], data.Notes(0));
     }
+
+    internal static LinkedRevitSpace Linked(SpaceResults results, params string[] hvakrSpaceIds) =>
+        new(hvakrSpaceIds.Length > 0 ? hvakrSpaceIds : ["hvakr"], results, new Dictionary<SpaceParameter, ValueSkip>());
 
     private sealed class FakeApi(string project, string calculations) : HttpMessageHandler
     {
